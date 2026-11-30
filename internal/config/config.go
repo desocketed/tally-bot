@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -24,7 +25,20 @@ type Config struct {
 	// comma separated.
 	AllowedChannels []string       `toml:"allowed_channels"`
 	Allowed         []snowflake.ID `toml:"-"` // AllowedChannels, parsed
+
+	Suggest Suggest `toml:"suggest"`
 }
+
+// Suggest is the optional model-assisted create modal; off by default.
+type Suggest struct {
+	Enabled  bool   `toml:"enabled"`
+	Messages int    `toml:"messages"`  // recent messages read, 1-100
+	DailyCap int    `toml:"daily_cap"` // model calls per UTC day
+	KeyFile  string `toml:"key_file"`  // default $CREDENTIALS_DIRECTORY/anthropic-key
+	Key      string `toml:"-"`
+}
+
+var ErrSuggest = errors.New("suggest.messages must be 1-100 and suggest.daily_cap at least 1")
 
 var ErrToken = errors.New("token file is empty")
 
@@ -35,6 +49,12 @@ func Load(path string) (*Config, error) {
 		TokenFile: filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), "token"),
 		DataPath:  filepath.Join(os.Getenv("STATE_DIRECTORY"), "state.json"),
 		LogLevel:  cmp.Or(os.Getenv("PING_GROUPS_LOG_LEVEL"), "info"),
+	}
+	c.Suggest = Suggest{
+		Enabled:  os.Getenv("PING_GROUPS_SUGGEST") == "1",
+		Messages: envInt("PING_GROUPS_SUGGEST_MESSAGES", 25),
+		DailyCap: envInt("PING_GROUPS_SUGGEST_DAILY_CAP", 50),
+		KeyFile:  filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), "anthropic-key"),
 	}
 	if env := strings.TrimSpace(os.Getenv("PING_GROUPS_ALLOWED_CHANNELS")); env != "" {
 		c.AllowedChannels = strings.Split(env, ",")
@@ -49,12 +69,37 @@ func Load(path string) (*Config, error) {
 		}
 		c.Allowed = append(c.Allowed, id)
 	}
-	b, err := os.ReadFile(c.TokenFile)
-	if err != nil {
+	var err error
+	if c.Token, err = readSecret(c.TokenFile, ErrToken); err != nil {
 		return nil, err
 	}
-	if c.Token = strings.TrimSpace(string(b)); c.Token == "" {
-		return nil, ErrToken
+	if s := &c.Suggest; s.Enabled {
+		if s.Messages < 1 || s.Messages > 100 || s.DailyCap < 1 {
+			return nil, ErrSuggest
+		}
+		if s.Key, err = readSecret(s.KeyFile, ErrKey); err != nil {
+			return nil, err
+		}
 	}
 	return c, nil
+}
+
+var ErrKey = errors.New("anthropic key file is empty")
+
+func readSecret(path string, empty error) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	if s := strings.TrimSpace(string(b)); s != "" {
+		return s, nil
+	}
+	return "", empty
+}
+
+func envInt(name string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
+		return n
+	}
+	return def
 }
