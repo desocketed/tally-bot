@@ -8,7 +8,7 @@ select. When the group ends the role is deleted and the card greys out.
 - Durations: 1h, 3h, tonight (02:00 America/New_York), 24h or custom (15m to 72h).
 - End: the creator, or anyone with Manage Messages.
 - Creation is refused once a server has 240 roles (Discord caps at 250).
-- Gateway intent: Guilds only. Permissions: View Channel, Send Messages,
+- Gateway intent: Guilds only (plus Message Content with suggestions). Permissions: View Channel, Send Messages,
   Manage Roles (`268438528`). The bot's role must sit above the group roles.
 
 ## Setup
@@ -32,7 +32,8 @@ select. When the group ends the role is deleted and the card greys out.
 The service stays off until `/etc/ping-groups/token` exists (mode 0600, root);
 creating the file starts it. State lives in `/var/lib/ping-groups/state.json`.
 An optional `/etc/ping-groups/config.toml` takes `log_level`, `token_file`,
-`data_path` and `allowed_channels` (see Test mode).
+`data_path`, `allowed_channels` (see Test mode) and `[suggest]` (see
+Suggestions).
 
 ## Test mode
 
@@ -54,6 +55,50 @@ To get a thread ID: Discord Settings, Advanced, enable Developer Mode; then
 right-click the thread, Copy Thread ID. Commands are global slash commands and
 work in threads without extra intents; the bot needs View Channel and Send
 Messages in Threads there, and public threads need nothing else.
+
+## Suggestions (optional, off by default)
+
+With suggestions on, `/ping create` opens the form prefilled from the recent
+chat: a group name, a one-line description, an expiry and a list of users who
+might be interested. You confirm or edit everything; the model never posts and
+nobody is pinged (the suggested users sit in a select, and the answer after
+creating only lists them, ephemerally, without notifying anyone). To fit
+Discord's five-component limit the suggested-users select replaces the slots
+select, so a prefilled group has no slot limit.
+
+```toml
+[suggest]
+enabled = true
+messages = 25    # recent messages kept per channel, 1-100
+daily_cap = 50   # model calls per UTC day; over it the plain form opens
+```
+
+On NixOS: `services.ping-groups.suggest = { enable = true; messages = 25; dailyCap = 50; };`
+and put the Anthropic API key in `/etc/ping-groups/anthropic-key` (mode 0600,
+root), next to the token, read from `$CREDENTIALS_DIRECTORY/anthropic-key`
+(`key_file` overrides). For the user unit uncomment `PING_GROUPS_SUGGEST=1`
+and create `~/.config/ping-groups/anthropic-key`.
+
+Enable the **Message Content** privileged intent: discord.com/developers,
+your application, Bot, Privileged Gateway Intents, Message Content Intent.
+The bot asks for it (and Guild Messages) only when suggestions are on; with
+them off it stays Guilds-only and the intent can stay off.
+
+- Data: the bot keeps the last `messages` messages of each channel or thread in
+  memory only (nothing is written to disk; a restart empties it, and the first
+  create after that does one history fetch). One create sends only that
+  channel's messages, each cut to 200 characters and about 1.5k tokens in all,
+  to the Anthropic API in a single streamed call to `claude-haiku-5-5`. In test
+  mode only the allowed channels are buffered.
+- Speed: the call reuses a connection opened at startup, asks for compact JSON
+  (150 output tokens at most) and returns as soon as the JSON closes. The log
+  line `suggest ttft=... total=...` records each call.
+- Fallback: Discord needs the modal within 3 s and nothing can follow a
+  deferred answer, so the bot waits at most 2.5 s for the model and otherwise
+  opens the plain form. A failure, a bad answer or the daily cap does the same.
+- The chat is untrusted: the model is told to treat it as data, and its answer
+  is checked (users must have spoken in the excerpt and not be bots; the
+  expiry must be one of the form's choices).
 
 ## Without the NixOS module
 

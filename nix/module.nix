@@ -8,6 +8,7 @@ self:
 let
   cfg = config.services.ping-groups;
   tokenFile = "/etc/ping-groups/token";
+  keyFile = "/etc/ping-groups/anthropic-key";
 in
 {
   options.services.ping-groups = {
@@ -33,6 +34,19 @@ in
       example = [ "123456789012345678" ];
       description = "Channel or thread IDs the bot is limited to (test mode); empty means everywhere.";
     };
+    suggest = {
+      enable = lib.mkEnableOption "model-suggested defaults in the create modal (needs the Message Content intent and ${keyFile})";
+      messages = lib.mkOption {
+        type = lib.types.ints.between 1 100;
+        default = 25;
+        description = "How many recent messages of the channel the model reads.";
+      };
+      dailyCap = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 50;
+        description = "Model calls per UTC day.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -53,8 +67,16 @@ in
         Environment = [
           "PING_GROUPS_LOG_LEVEL=${cfg.logLevel}"
           "PING_GROUPS_ALLOWED_CHANNELS=${lib.concatStringsSep "," cfg.allowedChannels}"
+        ]
+        ++ lib.optionals cfg.suggest.enable [
+          "PING_GROUPS_SUGGEST=1"
+          "PING_GROUPS_SUGGEST_MESSAGES=${toString cfg.suggest.messages}"
+          "PING_GROUPS_SUGGEST_DAILY_CAP=${toString cfg.suggest.dailyCap}"
         ];
-        LoadCredential = [ "token:${tokenFile}" ];
+        LoadCredential = [
+          "token:${tokenFile}"
+        ]
+        ++ lib.optional cfg.suggest.enable "anthropic-key:${keyFile}";
         DynamicUser = true;
         StateDirectory = "ping-groups";
         Restart = "on-failure";
