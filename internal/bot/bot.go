@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +48,7 @@ type Bot struct {
 	st    *store.Store
 	clock scheduler.Clock
 	sched *scheduler.Scheduler
+	only  []snowflake.ID // see Restrict
 }
 
 func New(api API, st *store.Store, clock scheduler.Clock) *Bot {
@@ -132,8 +134,33 @@ func ephemeral(text string) discord.MessageCreate {
 	return discord.MessageCreate{Content: text, Flags: discord.MessageFlagEphemeral}
 }
 
+const testOnly = "The bot is only available in the test thread for now."
+
+// Restrict limits the bot to these channel or thread IDs; none means everywhere.
+func (b *Bot) Restrict(ids ...snowflake.ID) { b.only = ids }
+
+// Allowed reports whether the bot may act in channel.
+func (b *Bot) Allowed(channel snowflake.ID) bool {
+	return len(b.only) == 0 || slices.Contains(b.only, channel)
+}
+
+// gate lets an interaction in the allowed channels through; anywhere else it
+// answers ephemerally and returns false, so nothing else happens.
+func (b *Bot) gate(channel snowflake.ID, reply func(discord.MessageCreate, ...rest.RequestOpt) error) bool {
+	if b.Allowed(channel) {
+		return true
+	}
+	if err := reply(ephemeral(testOnly)); err != nil {
+		slog.Warn("answer outside test thread", logging.KeyErr, err)
+	}
+	return false
+}
+
 // OnCommand answers /ping create with the create modal.
 func (b *Bot) OnCommand(e *events.ApplicationCommandInteractionCreate) {
+	if !b.gate(e.Channel().ID(), e.CreateMessage) {
+		return
+	}
 	d := e.SlashCommandInteractionData()
 	if d.CommandName() != command.Name || d.SubCommandName == nil || *d.SubCommandName != command.Create {
 		return
@@ -145,6 +172,9 @@ func (b *Bot) OnCommand(e *events.ApplicationCommandInteractionCreate) {
 
 // OnModal handles the create and ping modals.
 func (b *Bot) OnModal(e *events.ModalSubmitInteractionCreate) {
+	if !b.gate(e.Channel().ID(), e.CreateMessage) {
+		return
+	}
 	if e.Data.CustomID == command.ModalID {
 		b.create(e)
 		return
@@ -228,6 +258,9 @@ func (b *Bot) start(g *group.Group) error {
 
 // OnComponent handles the card's buttons and remind select.
 func (b *Bot) OnComponent(e *events.ComponentInteractionCreate) {
+	if !b.gate(e.Channel().ID(), e.CreateMessage) {
+		return
+	}
 	a, role, err := button.Parse(e.Data.CustomID())
 	if err != nil {
 		return

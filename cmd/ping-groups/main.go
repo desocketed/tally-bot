@@ -58,6 +58,10 @@ func run(path string) error {
 	}
 	defer client.Close(context.Background())
 	b = pg.New(client.Rest, st, scheduler.Real)
+	b.Restrict(cfg.Allowed...)
+	if len(cfg.Allowed) > 0 {
+		slog.Info("test mode: restricted to channels", "channels", cfg.AllowedChannels)
+	}
 
 	if err := handler.SyncCommands(client, command.Commands, nil); err != nil {
 		return err

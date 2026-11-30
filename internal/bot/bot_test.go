@@ -111,6 +111,25 @@ func TestRoleHeadroom(t *testing.T) {
 	}
 }
 
+func TestGate(t *testing.T) {
+	b := New(&fakeAPI{}, nil, nil)
+	var replies []discord.MessageCreate
+	reply := func(m discord.MessageCreate, _ ...rest.RequestOpt) error {
+		replies = append(replies, m)
+		return nil
+	}
+	if !b.gate(5, reply) || len(replies) != 0 {
+		t.Fatal("unrestricted bot gated")
+	}
+	b.Restrict(10, 11)
+	if !b.gate(11, reply) || len(replies) != 0 {
+		t.Fatal("allowed thread gated")
+	}
+	if b.gate(5, reply) || len(replies) != 1 || replies[0].Flags != discord.MessageFlagEphemeral {
+		t.Fatalf("outside thread: %+v", replies)
+	}
+}
+
 func TestCanEnd(t *testing.T) {
 	g := group.Group{Creator: 1}
 	if !CanEnd(g, 1, 0) || CanEnd(g, 2, 0) || !CanEnd(g, 2, discord.PermissionManageMessages) {
