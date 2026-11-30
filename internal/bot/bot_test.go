@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"ping-groups/internal/group"
 	"ping-groups/internal/scheduler"
 	"ping-groups/internal/store"
+	"ping-groups/internal/suggest"
 )
 
 type fakeAPI struct {
@@ -21,6 +23,8 @@ type fakeAPI struct {
 	deleted    []snowflake.ID
 	updated    int
 	nextRoleID snowflake.ID
+	history    []discord.Message // newest first, like Discord
+	historyErr error
 }
 
 func (f *fakeAPI) GetRoles(snowflake.ID, ...rest.RequestOpt) ([]discord.Role, error) {
@@ -47,6 +51,10 @@ func (f *fakeAPI) CreateMessage(snowflake.ID, discord.MessageCreate, ...rest.Req
 func (f *fakeAPI) UpdateMessage(_, _ snowflake.ID, _ discord.MessageUpdate, _ ...rest.RequestOpt) (*discord.Message, error) {
 	f.updated++
 	return &discord.Message{}, nil
+}
+
+func (f *fakeAPI) GetMessages(_, _, _, _ snowflake.ID, _ int, _ ...rest.RequestOpt) ([]discord.Message, error) {
+	return f.history, f.historyErr
 }
 
 func (f *fakeAPI) CreateDMChannel(snowflake.ID, ...rest.RequestOpt) (*discord.DMChannel, error) {
@@ -127,6 +135,48 @@ func TestGate(t *testing.T) {
 	}
 	if b.gate(5, reply) || len(replies) != 1 || replies[0].Flags != discord.MessageFlagEphemeral {
 		t.Fatalf("outside thread: %+v", replies)
+	}
+}
+
+type fakeSuggester struct {
+	got []suggest.Message
+	res suggest.Result
+	err error
+}
+
+func (f *fakeSuggester) Suggest(_ context.Context, m []suggest.Message) (suggest.Result, error) {
+	f.got = m
+	return f.res, f.err
+}
+
+func TestPrefill(t *testing.T) {
+	api := &fakeAPI{history: []discord.Message{
+		{Content: "newer", Author: discord.User{ID: 2}},
+		{Content: "", Author: discord.User{ID: 3}},
+		{Content: "older", Author: discord.User{ID: 1}},
+	}}
+	b := newBot(t, api)
+	if b.prefill(7) != nil {
+		t.Fatal("prefill without suggester")
+	}
+	sg := &fakeSuggester{res: suggest.Result{Name: "movie", Duration: "3h", Users: []snowflake.ID{1}}}
+	b.EnableSuggest(sg, suggest.NewBuffer(5), 25)
+
+	p := b.prefill(7) // empty buffer: one history fetch, oldest first
+	if p == nil || p.Name != "movie" || p.Duration != "3h" || len(sg.got) != 2 || sg.got[0].Text != "older" {
+		t.Fatalf("%+v %+v", p, sg.got)
+	}
+	api.history, api.historyErr = nil, errors.New("must not refetch")
+	if b.prefill(7) == nil {
+		t.Fatal("buffer ignored")
+	}
+	sg.err = errors.New("slow")
+	if b.prefill(7) != nil {
+		t.Fatal("failure must give the plain modal")
+	}
+	api.historyErr = errors.New("boom")
+	if b.prefill(8) != nil {
+		t.Fatal("history failure must give the plain modal")
 	}
 }
 

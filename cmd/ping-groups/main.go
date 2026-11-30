@@ -22,6 +22,7 @@ import (
 	"ping-groups/internal/recover"
 	"ping-groups/internal/scheduler"
 	"ping-groups/internal/store"
+	"ping-groups/internal/suggest"
 
 	pg "ping-groups/internal/bot"
 )
@@ -46,9 +47,15 @@ func run(path string) error {
 		return err
 	}
 
+	// Message content is privileged: ask for it only when suggestions are on.
+	intents := gateway.IntentGuilds
+	if cfg.Suggest.Enabled {
+		intents |= gateway.IntentGuildMessages | gateway.IntentMessageContent
+	}
 	var b *pg.Bot
 	client, err := disgo.New(cfg.Token,
-		bot.WithGatewayConfigOpts(gateway.WithIntents(gateway.IntentGuilds)),
+		bot.WithGatewayConfigOpts(gateway.WithIntents(intents)),
+		bot.WithEventListenerFunc(func(e *events.GuildMessageCreate) { b.OnMessage(e) }),
 		bot.WithEventListenerFunc(func(e *events.ApplicationCommandInteractionCreate) { b.OnCommand(e) }),
 		bot.WithEventListenerFunc(func(e *events.ComponentInteractionCreate) { b.OnComponent(e) }),
 		bot.WithEventListenerFunc(func(e *events.ModalSubmitInteractionCreate) { b.OnModal(e) }),
@@ -61,6 +68,13 @@ func run(path string) error {
 	b.Restrict(cfg.Allowed...)
 	if len(cfg.Allowed) > 0 {
 		slog.Info("test mode: restricted to channels", "channels", cfg.AllowedChannels)
+	}
+
+	if s := cfg.Suggest; s.Enabled {
+		sg := suggest.New(s.Key, s.DailyCap)
+		go sg.Warm(context.Background()) // TLS up before the first /ping create
+		b.EnableSuggest(sg, suggest.NewBuffer(s.Messages), s.Messages)
+		slog.Info("suggestions on", "messages", s.Messages, "daily_cap", s.DailyCap)
 	}
 
 	if err := handler.SyncCommands(client, command.Commands, nil); err != nil {

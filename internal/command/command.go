@@ -2,10 +2,12 @@
 package command
 
 import (
+	"cmp"
 	"strconv"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
 
 	"ping-groups/internal/group"
 )
@@ -19,6 +21,7 @@ const (
 	inLength = "duration"
 	inCustom = "custom"
 	inSlots  = "slots"
+	inUsers  = "users"
 )
 
 var Commands = []discord.ApplicationCommandCreate{
@@ -32,21 +35,60 @@ var Commands = []discord.ApplicationCommandCreate{
 	},
 }
 
-func Modal() discord.ModalCreate {
+// Prefill is a suggestion shown in the modal; the person confirms or edits it.
+type Prefill struct {
+	Name, Desc, Duration string // Duration is one of the modal's 1h, 3h, tonight, 24h
+	Users                []snowflake.ID
+}
+
+// Modal builds the create modal; a nil prefill gives the plain form.
+func Modal(p *Prefill) discord.ModalCreate {
 	opt := discord.NewStringSelectMenuOption
-	return discord.NewModalCreate(ModalID, "New ping group").
-		AddLabel("Name", discord.NewShortTextInput(inName).
-			WithMinLength(group.NameMin).WithMaxLength(group.NameMax).WithRequired(true)).
-		AddLabel("Description", discord.NewParagraphTextInput(inDesc).
-			WithMaxLength(group.DescriptionMax).WithRequired(false)).
+	if p == nil {
+		p = &Prefill{}
+	}
+	name := discord.NewShortTextInput(inName).
+		WithMinLength(group.NameMin).WithMaxLength(group.NameMax).WithRequired(true)
+	desc := discord.NewParagraphTextInput(inDesc).
+		WithMaxLength(group.DescriptionMax).WithRequired(false)
+	if p.Name != "" {
+		name = name.WithValue(p.Name)
+	}
+	if p.Desc != "" {
+		desc = desc.WithValue(p.Desc)
+	}
+	length := func(label, v string) discord.StringSelectMenuOption {
+		return opt(label, v).WithDefault(v == cmp.Or(p.Duration, "1h"))
+	}
+	m := discord.NewModalCreate(ModalID, "New ping group").
+		AddLabel("Name", name).
+		AddLabel("Description", desc).
 		AddLabel("Duration", discord.NewStringSelectMenu(inLength, "How long",
-			opt("1 hour", "1h").WithDefault(true), opt("3 hours", "3h"),
-			opt("Tonight (02:00 New York)", "tonight"), opt("24 hours", "24h"),
+			length("1 hour", "1h"), length("3 hours", "3h"),
+			length("Tonight (02:00 New York)", "tonight"), length("24 hours", "24h"),
 			opt("Custom (below)", "custom"))).
 		AddLabel("Custom duration", discord.NewShortTextInput(inCustom).
-			WithPlaceholder("15m to 72h, like 90m").WithMaxLength(16).WithRequired(false)).
-		AddLabel("Max slots", discord.NewStringSelectMenu(inSlots, "Slots",
+			WithPlaceholder("15m to 72h, like 90m").WithMaxLength(16).WithRequired(false))
+	// Discord allows five components per modal: the suggested users take the
+	// slots select's place, and the group then has no limit.
+	if len(p.Users) == 0 {
+		return m.AddLabel("Max slots", discord.NewStringSelectMenu(inSlots, "Slots",
 			opt("No limit", "0").WithDefault(true), opt("4", "4"), opt("8", "8")))
+	}
+	menu := discord.NewUserSelectMenu(inUsers, "Nobody is pinged").
+		WithMinValues(0).WithMaxValues(25).WithRequired(false)
+	for _, u := range p.Users {
+		menu.DefaultValues = append(menu.DefaultValues, discord.NewSelectMenuDefaultUser(u))
+	}
+	return m.AddLabel("Might be interested (not pinged)", menu)
+}
+
+// Interested lists the users left in the suggestion select; they are never pinged.
+func Interested(data discord.ModalSubmitInteractionData) []snowflake.ID {
+	if c, ok := data.UserSelectMenu(inUsers); ok {
+		return c.Values
+	}
+	return nil
 }
 
 // Parse reads a submitted modal into a group without Discord IDs.

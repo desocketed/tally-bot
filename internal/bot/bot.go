@@ -2,6 +2,7 @@
 package bot
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +23,7 @@ import (
 	"ping-groups/internal/logging"
 	"ping-groups/internal/scheduler"
 	"ping-groups/internal/store"
+	"ping-groups/internal/suggest"
 )
 
 // RoleHeadroom is the role count at which creation is refused; Discord caps at 250.
@@ -39,7 +41,17 @@ type API interface {
 	CreateMessage(channel snowflake.ID, m discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
 	UpdateMessage(channel, message snowflake.ID, m discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
 	CreateDMChannel(user snowflake.ID, opts ...rest.RequestOpt) (*discord.DMChannel, error)
+	GetMessages(channel, around, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error)
 }
+
+// Suggester proposes create-modal defaults from recent chat.
+type Suggester interface {
+	Suggest(ctx context.Context, msgs []suggest.Message) (suggest.Result, error)
+}
+
+// SuggestBudget is how long /ping create waits for a suggestion; Discord
+// wants the modal within 3 s of the command and nothing can follow a defer.
+const SuggestBudget = 2500 * time.Millisecond
 
 // Bot serialises every change behind one lock: the store is not concurrent.
 type Bot struct {
@@ -49,6 +61,10 @@ type Bot struct {
 	clock scheduler.Clock
 	sched *scheduler.Scheduler
 	only  []snowflake.ID // see Restrict
+
+	sg    Suggester       // nil: suggestions off
+	buf   *suggest.Buffer // recent messages, memory only
+	fetch int             // history size for a channel the buffer has not seen
 }
 
 func New(api API, st *store.Store, clock scheduler.Clock) *Bot {
@@ -156,7 +172,57 @@ func (b *Bot) gate(channel snowflake.ID, reply func(discord.MessageCreate, ...re
 	return false
 }
 
-// OnCommand answers /ping create with the create modal.
+// EnableSuggest turns on suggestions: s answers, buf holds the last n messages
+// per channel (fed by OnMessage).
+func (b *Bot) EnableSuggest(s Suggester, buf *suggest.Buffer, n int) {
+	b.sg, b.buf, b.fetch = s, buf, n
+}
+
+// OnMessage buffers a guild message for the next suggestion; text stays in memory.
+func (b *Bot) OnMessage(e *events.GuildMessageCreate) {
+	m := e.Message
+	if b.buf == nil || m.Content == "" || !b.Allowed(e.ChannelID) {
+		return
+	}
+	b.buf.Add(e.ChannelID, toMessage(m))
+}
+
+func toMessage(m discord.Message) suggest.Message {
+	return suggest.Message{Author: m.Author.ID, Name: m.Author.EffectiveName(), Text: m.Content, Verified: !m.Author.Bot}
+}
+
+// prefill asks for a suggestion within SuggestBudget and returns nil on any
+// failure, so the caller opens the plain modal.
+func (b *Bot) prefill(channel snowflake.ID) *command.Prefill {
+	if b.sg == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), SuggestBudget)
+	defer cancel()
+	msgs := b.buf.Recent(channel)
+	if len(msgs) == 0 { // after a restart: one history fetch, then the buffer takes over
+		hist, err := b.api.GetMessages(channel, 0, 0, 0, b.fetch, rest.WithCtx(ctx))
+		if err != nil {
+			slog.Warn("suggest: fetch history", logging.KeyErr, err)
+			return nil
+		}
+		for _, m := range slices.Backward(hist) {
+			if m.Content != "" {
+				msgs = append(msgs, toMessage(m))
+			}
+		}
+		b.buf.Seed(channel, msgs)
+	}
+	r, err := b.sg.Suggest(ctx, msgs)
+	if err != nil {
+		slog.Warn("suggest", logging.KeyErr, err)
+		return nil
+	}
+	return &command.Prefill{Name: r.Name, Desc: r.Desc, Duration: r.Duration, Users: r.Users}
+}
+
+// OnCommand answers /ping create with the create modal, prefilled when
+// suggestions are on and the model answers in time.
 func (b *Bot) OnCommand(e *events.ApplicationCommandInteractionCreate) {
 	if !b.gate(e.Channel().ID(), e.CreateMessage) {
 		return
@@ -165,7 +231,7 @@ func (b *Bot) OnCommand(e *events.ApplicationCommandInteractionCreate) {
 	if d.CommandName() != command.Name || d.SubCommandName == nil || *d.SubCommandName != command.Create {
 		return
 	}
-	if err := e.Modal(command.Modal()); err != nil {
+	if err := e.Modal(command.Modal(b.prefill(e.Channel().ID()))); err != nil {
 		slog.Warn("open create modal", logging.KeyErr, err)
 	}
 }
@@ -211,12 +277,18 @@ func (b *Bot) create(e *events.ModalSubmitInteractionCreate) {
 		return
 	}
 	answer := "Created **" + g.Name + "**."
+	if users := command.Interested(e.Data); len(users) > 0 {
+		answer += " Maybe invite:"
+		for _, u := range users {
+			answer += " " + discord.UserMention(u)
+		}
+	}
 	if err := b.start(&g); err != nil {
 		slog.Warn("create group", logging.KeyGuild, g.Guild, logging.KeyErr, err)
 		answer = "Could not create the group: " + err.Error()
 	}
 	if _, err := e.Client().Rest.UpdateInteractionResponse(e.ApplicationID(), e.Token(),
-		discord.MessageUpdate{Content: &answer}); err != nil {
+		discord.MessageUpdate{Content: &answer, AllowedMentions: &discord.AllowedMentions{}}); err != nil {
 		slog.Warn("answer create", logging.KeyErr, err)
 	}
 }
