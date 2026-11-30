@@ -27,6 +27,12 @@ in
       default = "info";
       description = "Log level.";
     };
+    allowedChannels = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "123456789012345678" ];
+      description = "Channel or thread IDs the bot is limited to (test mode); empty means everywhere.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -44,7 +50,10 @@ in
       unitConfig.ConditionPathExists = tokenFile;
       serviceConfig = {
         ExecStart = "${lib.getExe cfg.package} -config /etc/ping-groups/config.toml";
-        Environment = [ "PING_GROUPS_LOG_LEVEL=${cfg.logLevel}" ];
+        Environment = [
+          "PING_GROUPS_LOG_LEVEL=${cfg.logLevel}"
+          "PING_GROUPS_ALLOWED_CHANNELS=${lib.concatStringsSep "," cfg.allowedChannels}"
+        ];
         LoadCredential = [ "token:${tokenFile}" ];
         DynamicUser = true;
         StateDirectory = "ping-groups";

@@ -31,8 +31,29 @@ select. When the group ends the role is deleted and the card greys out.
 
 The service stays off until `/etc/ping-groups/token` exists (mode 0600, root);
 creating the file starts it. State lives in `/var/lib/ping-groups/state.json`.
-An optional `/etc/ping-groups/config.toml` takes `log_level`, `token_file` and
-`data_path`.
+An optional `/etc/ping-groups/config.toml` takes `log_level`, `token_file`,
+`data_path` and `allowed_channels` (see Test mode).
+
+## Test mode
+
+`allowed_channels` limits the bot to the listed channel or thread IDs; empty
+(the default) means everywhere. Slash commands, buttons and modals anywhere
+else get an ephemeral "only available in the test thread" answer and change
+nothing. Groups are only created, and their cards posted, where the command
+ran, so they stay inside the list.
+
+```toml
+allowed_channels = ["123456789012345678"]
+```
+
+On NixOS set `services.ping-groups.allowedChannels = [ "..." ];` instead; for
+the user unit set `PING_GROUPS_ALLOWED_CHANNELS=id1,id2` (an `Environment=`
+line). Restart the bot afterwards.
+
+To get a thread ID: Discord Settings, Advanced, enable Developer Mode; then
+right-click the thread, Copy Thread ID. Commands are global slash commands and
+work in threads without extra intents; the bot needs View Channel and Send
+Messages in Threads there, and public threads need nothing else.
 
 ## Without the NixOS module
 
