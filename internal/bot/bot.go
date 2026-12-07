@@ -319,6 +319,8 @@ func (b *Bot) start(g *group.Group) error {
 	}
 	g.Role = r.ID
 	if err := b.st.AddRole(g.Guild, g.Role, g.EndsAt); err != nil {
+		// Unrecorded, nothing would ever delete it.
+		_ = b.api.DeleteRole(g.Guild, g.Role)
 		return err
 	}
 	m, err := b.api.CreateMessage(g.Channel, card.Create(*g))
