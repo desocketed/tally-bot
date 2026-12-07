@@ -34,6 +34,13 @@ type Config struct {
 	CommandPath command.Path `toml:"-"` // Command, parsed
 
 	Suggest Suggest `toml:"suggest"`
+
+	// PresenceFile is the optional JSON file supplying the bot's status text;
+	// DenyFile lists substrings it may never contain. Without a deny file the
+	// text file is ignored and only the built-in lines are used. Defaults
+	// $CREDENTIALS_DIRECTORY/presence.json and $PING_GROUPS_DENY_FILE.
+	PresenceFile string `toml:"presence_file"`
+	DenyFile     string `toml:"deny_file"`
 }
 
 // Suggest is the optional model-assisted create modal; off by default.
@@ -57,6 +64,9 @@ func Load(path string) (*Config, error) {
 		DataPath:  filepath.Join(os.Getenv("STATE_DIRECTORY"), "state.json"),
 		LogLevel:  cmp.Or(os.Getenv("PING_GROUPS_LOG_LEVEL"), "info"),
 		Command:   cmp.Or(os.Getenv("PING_GROUPS_COMMAND"), command.DefaultName),
+
+		PresenceFile: filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), "presence.json"),
+		DenyFile:     os.Getenv("PING_GROUPS_DENY_FILE"),
 	}
 	c.Suggest = Suggest{
 		Enabled:  os.Getenv("PING_GROUPS_SUGGEST") == "1",

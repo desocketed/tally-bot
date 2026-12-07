@@ -21,6 +21,7 @@ import (
 	"ping-groups/internal/config"
 	"ping-groups/internal/group"
 	"ping-groups/internal/logging"
+	"ping-groups/internal/presence"
 	"ping-groups/internal/recover"
 	"ping-groups/internal/scheduler"
 	"ping-groups/internal/session"
@@ -102,6 +103,7 @@ func run(path string) error {
 		return err
 	}
 	slog.Info("running")
+	go keepPresence(ctx, client, cfg.PresenceFile, cfg.DenyFile)
 	tick := time.NewTicker(sweepEvery)
 	defer tick.Stop()
 	for {
@@ -115,6 +117,50 @@ func run(path string) error {
 				guilds = append(guilds, g.ID)
 			}
 			b.Sweep(client.ID(), guilds...)
+		}
+	}
+}
+
+// keepPresence sets the bot's custom status now and every presence.Every,
+// sending only when the text changed. The file's text is used only when a deny
+// list loaded, so an unreadable list can never let a name through.
+func keepPresence(ctx context.Context, client *bot.Client, file, denyFile string) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		slog.Warn("presence: no time zone, using UTC", logging.KeyErr, err)
+		loc = time.UTC
+	}
+	var deny presence.Deny
+	denyOK := false
+	if denyFile != "" {
+		if deny, err = presence.LoadDeny(denyFile); err != nil {
+			slog.Warn("presence: deny list unreadable, ignoring the text file", logging.KeyErr, err)
+		} else {
+			denyOK = true
+		}
+	}
+	var last string
+	tick := time.NewTicker(presence.Every)
+	defer tick.Stop()
+	for {
+		text := presence.Default(time.Now(), loc)
+		if denyOK {
+			var err error
+			if text, err = presence.Choose(file, deny, time.Now(), loc); err != nil {
+				slog.Warn("presence: text file refused", logging.KeyErr, err)
+			}
+		}
+		if text != last {
+			if err := client.SetPresence(ctx, gateway.WithCustomActivity(text)); err != nil {
+				slog.Warn("presence: not set", logging.KeyErr, err)
+			} else {
+				last = text
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
 		}
 	}
 }
