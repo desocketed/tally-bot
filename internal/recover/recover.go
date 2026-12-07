@@ -22,11 +22,11 @@ type Roles interface {
 // Run sweeps stored roles without a group, then calls expire for every group
 // already past its end and arm for every other one.
 func Run(st *store.Store, roles Roles, now time.Time, expire, arm func(group.Group)) {
-	for role, guild := range st.Roles() {
+	for role, r := range st.Roles() {
 		if _, ok := st.Group(role); ok {
 			continue
 		}
-		err := roles.DeleteRole(guild, role)
+		err := roles.DeleteRole(r.Guild, role)
 		if err != nil && !rest.IsJSONErrorCode(err, rest.JSONErrorCodeUnknownRole) {
 			slog.Warn("orphan role not deleted", logging.KeyRole, role, logging.KeyErr, err)
 			continue

@@ -23,7 +23,7 @@ func TestRun(t *testing.T) {
 	st, _ := store.Open(filepath.Join(t.TempDir(), "s.json"))
 	now := time.Unix(10000, 0)
 	for _, r := range []snowflake.ID{1, 2, 3} {
-		_ = st.AddRole(9, r)
+		_ = st.AddRole(9, r, now)
 	}
 	_ = st.PutGroup(group.Group{Role: 1, Guild: 9, EndsAt: now.Add(-time.Minute)})
 	_ = st.PutGroup(group.Group{Role: 2, Guild: 9, EndsAt: now.Add(time.Minute)})

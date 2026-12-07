@@ -1,6 +1,7 @@
 package store
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -15,10 +16,10 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	end := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	if err := st.AddRole(7, 1); err != nil {
+	if err := st.AddRole(7, 1, end); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddRole(7, 2); err != nil {
+	if err := st.AddRole(7, 2, end); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.PutGroup(group.Group{Role: 1, Guild: 7, Name: "a", EndsAt: end}); err != nil {
@@ -32,7 +33,7 @@ func TestRoundTrip(t *testing.T) {
 	if g, ok := st.Group(1); !ok || g.Name != "a" || !g.EndsAt.Equal(end) {
 		t.Errorf("group = %+v, %v", g, ok)
 	}
-	if r := st.Roles(); len(r) != 2 || r[2] != 7 {
+	if r := st.Roles(); len(r) != 2 || r[2] != (Role{Guild: 7, Expires: end}) {
 		t.Errorf("roles = %v", r)
 	}
 
@@ -47,6 +48,20 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if len(st.Roles()) != 1 {
 		t.Error("Forget must drop the role")
+	}
+}
+
+func TestLegacyRoles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := os.WriteFile(path, []byte(`{"groups":{},"roles":{"5":"7"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := st.Roles(); r[5] != (Role{Guild: 7}) {
+		t.Errorf("roles = %v", r)
 	}
 }
 

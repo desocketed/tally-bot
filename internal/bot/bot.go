@@ -318,7 +318,7 @@ func (b *Bot) start(g *group.Group) error {
 		return err
 	}
 	g.Role = r.ID
-	if err := b.st.AddRole(g.Guild, g.Role); err != nil {
+	if err := b.st.AddRole(g.Guild, g.Role, g.EndsAt); err != nil {
 		return err
 	}
 	m, err := b.api.CreateMessage(g.Channel, card.Create(*g))

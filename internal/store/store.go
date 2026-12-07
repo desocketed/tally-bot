@@ -19,9 +19,9 @@ import (
 )
 
 type state struct {
-	Groups   map[string]group.Group  `json:"groups"`
-	Roles    map[string]snowflake.ID `json:"roles"` // role -> guild
-	Attempts map[string]Attempt      `json:"attempts,omitempty"`
+	Groups   map[string]group.Group `json:"groups"`
+	Roles    map[string]Role        `json:"roles"`
+	Attempts map[string]Attempt     `json:"attempts,omitempty"`
 }
 
 // AttemptTTL is how long a failed create modal stays fixable.
@@ -58,6 +58,24 @@ func (st *Store) Attempt(user snowflake.ID, now time.Time) (Attempt, bool) {
 	return a, ok && now.Sub(a.At) <= AttemptTTL
 }
 
+// Role is a role the bot created: its guild and when its group ends. Expires
+// is zero only for roles stored before it was recorded.
+type Role struct {
+	Guild   snowflake.ID `json:"guild"`
+	Expires time.Time    `json:"expires,omitzero"`
+}
+
+// UnmarshalJSON also reads the old form, a bare guild id.
+func (r *Role) UnmarshalJSON(b []byte) error {
+	var guild snowflake.ID
+	if err := json.Unmarshal(b, &guild); err == nil {
+		*r = Role{Guild: guild}
+		return nil
+	}
+	type plain Role
+	return json.Unmarshal(b, (*plain)(r))
+}
+
 type Store struct {
 	path string
 	s    state
@@ -65,7 +83,7 @@ type Store struct {
 
 // Open loads path; a missing file is an empty store.
 func Open(path string) (*Store, error) {
-	st := &Store{path: path, s: state{Groups: map[string]group.Group{}, Roles: map[string]snowflake.ID{}}}
+	st := &Store{path: path, s: state{Groups: map[string]group.Group{}, Roles: map[string]Role{}}}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return st, nil
@@ -93,9 +111,9 @@ func (st *Store) Group(role snowflake.ID) (group.Group, bool) {
 	return g, ok
 }
 
-// Roles returns every stored role and its guild.
-func (st *Store) Roles() map[snowflake.ID]snowflake.ID {
-	out := make(map[snowflake.ID]snowflake.ID, len(st.s.Roles))
+// Roles returns every stored role by id.
+func (st *Store) Roles() map[snowflake.ID]Role {
+	out := make(map[snowflake.ID]Role, len(st.s.Roles))
 	for r, g := range st.s.Roles {
 		id, _ := snowflake.Parse(r)
 		out[id] = g
@@ -109,8 +127,8 @@ func (st *Store) PutGroup(g group.Group) error {
 }
 
 // AddRole records a role the bot created, before anything else can fail.
-func (st *Store) AddRole(guild, role snowflake.ID) error {
-	st.s.Roles[key(role)] = guild
+func (st *Store) AddRole(guild, role snowflake.ID, expires time.Time) error {
+	st.s.Roles[key(role)] = Role{Guild: guild, Expires: expires}
 	return st.save()
 }
 
