@@ -1,10 +1,13 @@
 package recover
 
 import (
+	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
@@ -17,6 +20,77 @@ type roles struct{ deleted []snowflake.ID }
 func (r *roles) DeleteRole(_, role snowflake.ID, _ ...rest.RequestOpt) error {
 	r.deleted = append(r.deleted, role)
 	return nil
+}
+
+type guild struct {
+	roles
+	list     []discord.Role
+	audit    []discord.AuditLogEntry
+	auditErr error
+	reads    int
+}
+
+func (g *guild) GetRoles(snowflake.ID, ...rest.RequestOpt) ([]discord.Role, error) {
+	return g.list, nil
+}
+
+func (g *guild) GetAuditLog(_, _ snowflake.ID, _ discord.AuditLogEvent, _, _ snowflake.ID, _ int, _ ...rest.RequestOpt) (*discord.AuditLog, error) {
+	g.reads++
+	return &discord.AuditLog{AuditLogEntries: g.audit}, g.auditErr
+}
+
+func created(user, role snowflake.ID) discord.AuditLogEntry {
+	return discord.AuditLogEntry{UserID: user, TargetID: &role, ActionType: discord.AuditLogEventRoleCreate}
+}
+
+func TestStrays(t *testing.T) {
+	const self, other, gid = 100, 200, 9
+	st, _ := store.Open(filepath.Join(t.TempDir(), "s.json"))
+	_ = st.AddRole(gid, 1, time.Unix(0, 0))
+	icon := "x"
+	g := &guild{
+		list: []discord.Role{
+			{ID: gid, Name: "@everyone"},       // never
+			{ID: 1, Name: "⏳ live group"},      // stored
+			{ID: 2, Name: "⏳ lost group"},      // marker
+			{ID: 3, Name: "Let's play Meccha"}, // audit log, self
+			{ID: 4, Name: "Raiders"},           // audit log, someone else
+			{ID: 5, Name: "Friends"},           // no proof
+			{ID: 6, Name: "⏳ admins", Permissions: discord.PermissionAdministrator},
+			{ID: 7, Name: "⏳ shiny", Color: 0xff0000},
+			{ID: 8, Name: "⏳ bot", Managed: true},
+			{ID: 10, Name: "⏳ pinned", Mentionable: true},
+			{ID: 11, Name: "⏳ icon", Icon: &icon},
+			{ID: 12, Name: "⏳ this name is far too long for a group to have"},
+			{ID: 13, Name: "Hoisted", Hoist: true},
+		},
+		audit: []discord.AuditLogEntry{created(self, 3), created(other, 4), created(self, 13)},
+	}
+	Strays(st, g, self, gid)
+	if want := []snowflake.ID{2, 3}; !slices.Equal(g.deleted, want) {
+		t.Errorf("deleted = %v, want %v", g.deleted, want)
+	}
+	if g.reads != 1 {
+		t.Errorf("audit log read %d times", g.reads)
+	}
+}
+
+func TestStraysWithoutAudit(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "s.json"))
+	g := &guild{
+		list:     []discord.Role{{ID: 2, Name: "⏳ lost"}, {ID: 3, Name: "Meccha"}},
+		audit:    []discord.AuditLogEntry{created(100, 3)},
+		auditErr: errors.New("missing access"),
+	}
+	Strays(st, g, 100, 9)
+	if want := []snowflake.ID{2}; !slices.Equal(g.deleted, want) {
+		t.Errorf("deleted = %v, want %v", g.deleted, want)
+	}
+	g.deleted, g.auditErr = nil, nil
+	Strays(st, g, 0, 9) // self unknown: marker only
+	if want := []snowflake.ID{2}; !slices.Equal(g.deleted, want) {
+		t.Errorf("deleted = %v, want %v", g.deleted, want)
+	}
 }
 
 func TestRun(t *testing.T) {
