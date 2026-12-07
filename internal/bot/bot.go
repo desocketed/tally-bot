@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -154,7 +153,7 @@ func ephemeral(text string) discord.MessageCreate {
 	return discord.MessageCreate{Content: text, Flags: discord.MessageFlagEphemeral}
 }
 
-const testOnly = "The bot is only available in the test thread for now."
+var testOnly = notice("Not available here", "Only the test thread for now.")
 
 // Restrict limits the bot to these channel or thread IDs; none means everywhere.
 func (b *Bot) Restrict(ids ...snowflake.ID) { b.only = ids }
@@ -268,7 +267,7 @@ func (b *Bot) OnModal(e *events.ModalSubmitInteractionCreate) {
 func (b *Bot) create(e *events.ModalSubmitInteractionCreate) {
 	g, err := command.Parse(e.Data, b.clock.Now())
 	if err != nil {
-		_ = e.CreateMessage(ephemeral(err.Error()))
+		_ = e.CreateMessage(ephemeral(fail(err)))
 		return
 	}
 	guild := e.GuildID()
@@ -289,7 +288,7 @@ func (b *Bot) create(e *events.ModalSubmitInteractionCreate) {
 	}
 	if err := b.start(&g); err != nil {
 		slog.Warn("create group", logging.KeyGuild, g.Guild, logging.KeyErr, err)
-		answer = "Could not create the group: " + err.Error()
+		answer = notice("Could not create the group", "Try again in a moment.")
 	}
 	if _, err := e.Client().Rest.UpdateInteractionResponse(e.ApplicationID(), e.Token(),
 		discord.MessageUpdate{Content: &answer, AllowedMentions: &discord.AllowedMentions{}}); err != nil {
@@ -376,13 +375,7 @@ func (b *Bot) OnComponent(e *events.ComponentInteractionCreate) {
 	}
 }
 
-const ended = "This group has ended."
-
-// reply turns a domain error into an ephemeral answer.
-func reply(err error) string {
-	s := err.Error()
-	return strings.ToUpper(s[:1]) + s[1:] + "."
-}
+var ended = notice("Group has ended", "")
 
 // member joins or leaves and answers with the updated card, or with text.
 func (b *Bot) member(e *events.ComponentInteractionCreate, role, user snowflake.ID, join bool) string {
@@ -397,14 +390,14 @@ func (b *Bot) member(e *events.ComponentInteractionCreate, role, user snowflake.
 		change, apply = g.Join, b.api.AddMemberRole
 	}
 	if err := change(user); err != nil {
-		return reply(err)
+		return fail(err)
 	}
 	if err := apply(g.Guild, user, role); err != nil {
 		slog.Warn("toggle role", logging.KeyRole, role, logging.KeyUser, user, logging.KeyErr, err)
-		return "Discord refused the role change."
+		return notice("Discord refused the role change", "")
 	}
 	if err := b.st.PutGroup(g); err != nil {
-		return reply(err)
+		return fail(err)
 	}
 	if err := e.UpdateMessage(card.Update(g, false)); err != nil {
 		slog.Warn("update card", logging.KeyRole, role, logging.KeyErr, err)
@@ -415,11 +408,11 @@ func (b *Bot) member(e *events.ComponentInteractionCreate, role, user snowflake.
 func (b *Bot) setReminder(e *events.ComponentInteractionCreate, role, user snowflake.ID) string {
 	values := e.StringSelectMenuInteractionData().Values
 	if len(values) == 0 {
-		return "Pick a reminder."
+		return notice("Pick a reminder", "")
 	}
 	lead, err := button.Lead(values[0])
 	if err != nil {
-		return reply(err)
+		return fail(err)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -429,7 +422,7 @@ func (b *Bot) setReminder(e *events.ComponentInteractionCreate, role, user snowf
 	}
 	g.Remind(user, lead)
 	if err := b.st.PutGroup(g); err != nil {
-		return reply(err)
+		return fail(err)
 	}
 	b.sched.Cancel(remindKey(role, user))
 	if lead == 0 {
@@ -454,18 +447,13 @@ func (b *Bot) end(e *events.ComponentInteractionCreate, role snowflake.ID) {
 	}
 	switch {
 	case !ok:
-		_ = e.CreateMessage(ephemeral("This group has already ended."))
+		_ = e.CreateMessage(ephemeral(ended))
 	case !CanEnd(g, e.User().ID, perms):
-		_ = e.CreateMessage(ephemeral("Only the creator or a moderator can end this group."))
+		_ = e.CreateMessage(ephemeral(notice("Not allowed", "Only the creator or a moderator can end this.")))
 	default:
 		if err := e.DeferUpdateMessage(); err != nil {
 			slog.Warn("defer end", logging.KeyErr, err)
 		}
 		b.Expire(role)
 	}
-}
-
-// short prints 15m or 1h rather than 15m0s or 1h0m0s.
-func short(d time.Duration) string {
-	return strings.TrimSuffix(strings.TrimSuffix(d.String(), "0s"), "0m")
 }
