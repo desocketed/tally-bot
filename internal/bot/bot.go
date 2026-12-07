@@ -20,6 +20,7 @@ import (
 	"ping-groups/internal/command"
 	"ping-groups/internal/group"
 	"ping-groups/internal/logging"
+	"ping-groups/internal/recover"
 	"ping-groups/internal/scheduler"
 	"ping-groups/internal/store"
 	"ping-groups/internal/suggest"
@@ -41,6 +42,7 @@ type API interface {
 	UpdateMessage(channel, message snowflake.ID, m discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
 	CreateDMChannel(user snowflake.ID, opts ...rest.RequestOpt) (*discord.DMChannel, error)
 	GetMessages(channel, around, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error)
+	GetAuditLog(guild, user snowflake.ID, action discord.AuditLogEvent, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) (*discord.AuditLog, error)
 }
 
 // Suggester proposes create-modal defaults from recent chat.
@@ -122,6 +124,28 @@ func (b *Bot) Expire(role snowflake.ID) {
 		log.Error("forget role", logging.KeyErr, err)
 	}
 	log.Info("group ended")
+}
+
+// Sweep deletes orphaned roles and, in each guild, stray roles the bot made
+// (see recover.Strays), then ends every group whose expiry passed. self is
+// the bot's user id, 0 if unknown.
+func (b *Bot) Sweep(self snowflake.ID, guilds ...snowflake.ID) {
+	b.mu.Lock()
+	recover.Orphans(b.st, b.api)
+	for _, g := range guilds {
+		recover.Strays(b.st, b.api, self, g)
+	}
+	var due []snowflake.ID
+	now := b.clock.Now()
+	for _, g := range b.st.Groups() {
+		if !g.EndsAt.After(now) {
+			due = append(due, g.Role)
+		}
+	}
+	b.mu.Unlock()
+	for _, role := range due {
+		b.Expire(role)
+	}
 }
 
 func (b *Bot) remind(role, user snowflake.ID) {

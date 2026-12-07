@@ -8,12 +8,14 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/disgoorg/disgo"
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/snowflake/v2"
 
 	"ping-groups/internal/config"
 	"ping-groups/internal/group"
@@ -58,6 +60,8 @@ func run(path string) error {
 		bot.WithEventListenerFunc(func(e *events.ApplicationCommandInteractionCreate) { b.OnCommand(e) }),
 		bot.WithEventListenerFunc(func(e *events.ComponentInteractionCreate) { b.OnComponent(e) }),
 		bot.WithEventListenerFunc(func(e *events.ModalSubmitInteractionCreate) { b.OnModal(e) }),
+		// Startup sweep, per guild once the gateway knows who the bot is.
+		bot.WithEventListenerFunc(func(e *events.GuildReady) { go b.Sweep(e.Client().ID(), e.GuildID) }),
 	)
 	if err != nil {
 		return err
@@ -89,6 +93,21 @@ func run(path string) error {
 		return err
 	}
 	slog.Info("running")
-	<-ctx.Done()
-	return nil
+	tick := time.NewTicker(sweepEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+			var guilds []snowflake.ID
+			for g := range client.Caches.Guilds() {
+				guilds = append(guilds, g.ID)
+			}
+			b.Sweep(client.ID(), guilds...)
+		}
+	}
 }
+
+// sweepEvery is how often roles are swept after the startup sweep.
+const sweepEvery = 15 * time.Minute

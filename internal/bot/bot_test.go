@@ -59,6 +59,10 @@ func (f *fakeAPI) GetMessages(_, _, _, _ snowflake.ID, _ int, _ ...rest.RequestO
 	return f.history, f.historyErr
 }
 
+func (f *fakeAPI) GetAuditLog(_, _ snowflake.ID, _ discord.AuditLogEvent, _, _ snowflake.ID, _ int, _ ...rest.RequestOpt) (*discord.AuditLog, error) {
+	return &discord.AuditLog{}, nil
+}
+
 func (f *fakeAPI) CreateDMChannel(snowflake.ID, ...rest.RequestOpt) (*discord.DMChannel, error) {
 	return &discord.DMChannel{}, nil
 }
@@ -100,6 +104,25 @@ func TestStartAndExpire(t *testing.T) {
 	b.Expire(g.Role)
 	if len(api.deleted) != 1 || api.updated != 1 || len(b.st.Roles()) != 0 || b.sched.Len() != 0 {
 		t.Errorf("expire not idempotent: deleted=%v updated=%d", api.deleted, api.updated)
+	}
+}
+
+func TestSweepEndsOverdueGroups(t *testing.T) {
+	api := &fakeAPI{}
+	b := newBot(t, api)
+	late := group.Group{Guild: 5, Channel: 6, Name: "late", EndsAt: time.Unix(500, 0)}
+	live := group.Group{Guild: 5, Channel: 6, Name: "live", EndsAt: time.Unix(5000, 0)}
+	for _, g := range []*group.Group{&late, &live} {
+		if err := b.start(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.Sweep(0, 5)
+	if len(api.deleted) != 1 || api.deleted[0] != late.Role {
+		t.Errorf("deleted = %v", api.deleted)
+	}
+	if _, ok := b.st.Group(live.Role); !ok {
+		t.Error("live group ended")
 	}
 }
 

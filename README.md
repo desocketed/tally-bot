@@ -10,6 +10,10 @@ select. When the group ends the role is deleted and the card greys out.
 - Creation is refused once a server has 240 roles (Discord caps at 250).
 - Gateway intent: Guilds only (plus Message Content with suggestions). Permissions: View Channel, Send Messages,
   Manage Roles (`268438528`). The bot's role must sit above the group roles.
+- Role sweep, at startup per server and every 15 minutes: ends overdue groups and deletes
+  roles the bot made but no longer tracks. An untracked role is deleted only if it has no
+  permissions, colour, icon, hoist or mention, and is named `⏳ …` or the audit log shows
+  the bot created it (that check needs View Audit Log, optional). Each deletion is logged.
 
 ## Setup
 
