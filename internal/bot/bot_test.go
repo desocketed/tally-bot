@@ -23,6 +23,7 @@ type fakeAPI struct {
 	deleted    []snowflake.ID
 	updated    int
 	nextRoleID snowflake.ID
+	created    []string          // role names
 	history    []discord.Message // newest first, like Discord
 	historyErr error
 }
@@ -31,7 +32,8 @@ func (f *fakeAPI) GetRoles(snowflake.ID, ...rest.RequestOpt) ([]discord.Role, er
 	return make([]discord.Role, f.roles), nil
 }
 
-func (f *fakeAPI) CreateRole(snowflake.ID, discord.RoleCreate, ...rest.RequestOpt) (*discord.Role, error) {
+func (f *fakeAPI) CreateRole(_ snowflake.ID, r discord.RoleCreate, _ ...rest.RequestOpt) (*discord.Role, error) {
+	f.created = append(f.created, r.Name)
 	f.nextRoleID++
 	return &discord.Role{ID: f.nextRoleID}, nil
 }
@@ -87,6 +89,12 @@ func TestStartAndExpire(t *testing.T) {
 	}
 	if g.Role != 1 || g.Message != 99 || b.sched.Len() != 1 {
 		t.Fatalf("started %+v, timers %d", g, b.sched.Len())
+	}
+	if len(api.created) != 1 || api.created[0] != "⏳ raid" {
+		t.Errorf("role names = %q", api.created)
+	}
+	if r := b.st.Roles()[g.Role]; r.Guild != 5 || !r.Expires.Equal(g.EndsAt) {
+		t.Errorf("stored role = %+v", r)
 	}
 	b.Expire(g.Role)
 	b.Expire(g.Role)

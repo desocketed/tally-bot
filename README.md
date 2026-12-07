@@ -2,7 +2,7 @@
 
 A Discord bot for short-lived ping groups. `/ping create` opens a form (name,
 description, duration, slots); the bot makes a non-mentionable role with no
-permissions and posts a card with Join, Leave, Ping now, End and a reminder
+permissions, named `⏳ <name>`, and posts a card with Join, Leave, Ping now, End and a reminder
 select. When the group ends the role is deleted and the card greys out.
 
 - Durations: 1h, 3h, tonight (02:00 America/New_York), 24h or custom (15m to 72h).

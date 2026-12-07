@@ -313,7 +313,7 @@ func (b *Bot) start(g *group.Group) error {
 		return errRoleCap
 	}
 	none := discord.Permissions(0)
-	r, err := b.api.CreateRole(g.Guild, discord.RoleCreate{Name: g.Name, Permissions: &none, Mentionable: false})
+	r, err := b.api.CreateRole(g.Guild, discord.RoleCreate{Name: group.RoleName(g.Name), Permissions: &none, Mentionable: false})
 	if err != nil {
 		return err
 	}

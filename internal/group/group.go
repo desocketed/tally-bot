@@ -64,6 +64,14 @@ type Group struct {
 	Reminders   []Reminder     `json:"reminders"`
 }
 
+// RolePrefix marks every role the bot creates, so its roles stay recognisable
+// even if the state file is lost. People never type role names here: the bot
+// pings for them, so the mark costs nothing.
+const RolePrefix = "⏳ "
+
+// RoleName is the Discord role name for a group called name.
+func RoleName(name string) string { return RolePrefix + name }
+
 // ValidName trims name and checks it.
 func ValidName(name string) (string, error) {
 	name = strings.TrimSpace(name)
