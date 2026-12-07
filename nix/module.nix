@@ -34,6 +34,12 @@ in
       example = [ "123456789012345678" ];
       description = "Channel or thread IDs the bot is limited to (test mode); empty means everywhere.";
     };
+    command = lib.mkOption {
+      type = lib.types.strMatching "[a-z0-9_-]+( [a-z0-9_-]+)?";
+      default = "ping";
+      example = "name group";
+      description = "Slash command name; two words register the first with the second as a subcommand group.";
+    };
     suggest = {
       enable = lib.mkEnableOption "model-suggested defaults in the create modal (needs the Message Content intent and ${keyFile})";
       messages = lib.mkOption {
@@ -66,6 +72,7 @@ in
         ExecStart = "${lib.getExe cfg.package} -config /etc/ping-groups/config.toml";
         Environment = [
           "PING_GROUPS_LOG_LEVEL=${cfg.logLevel}"
+          "PING_GROUPS_COMMAND=${cfg.command}"
           "PING_GROUPS_ALLOWED_CHANNELS=${lib.concatStringsSep "," cfg.allowedChannels}"
         ]
         ++ lib.optionals cfg.suggest.enable [

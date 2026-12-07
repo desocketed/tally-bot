@@ -32,8 +32,16 @@ select. When the group ends the role is deleted and the card greys out.
 The service stays off until `/etc/ping-groups/token` exists (mode 0600, root);
 creating the file starts it. State lives in `/var/lib/ping-groups/state.json`.
 An optional `/etc/ping-groups/config.toml` takes `log_level`, `token_file`,
-`data_path`, `allowed_channels` (see Test mode) and `[suggest]` (see
+`data_path`, `command`, `allowed_channels` (see Test mode) and `[suggest]` (see
 Suggestions).
+
+## Command name
+
+The slash command is `/ping create` by default. If that collides with another
+bot, set `command` in the config (or `PING_GROUPS_COMMAND`; on NixOS
+`services.ping-groups.command`) to another name, giving `/<name> create`. Two
+words, like `name group`, register `/name group create`. Restart the bot to
+re-register; Discord can take a moment to show the change.
 
 ## Test mode
 

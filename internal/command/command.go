@@ -1,9 +1,11 @@
-// Package command defines /ping create and its modal.
+// Package command defines the create command and its modal.
 package command
 
 import (
 	"cmp"
+	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -13,26 +15,66 @@ import (
 )
 
 const (
-	Name     = "ping"
-	Create   = "create"
-	ModalID  = "create"
-	inName   = "name"
-	inDesc   = "description"
-	inLength = "duration"
-	inCustom = "custom"
-	inSlots  = "slots"
-	inUsers  = "users"
+	DefaultName = "ping"
+	Create      = "create"
+	ModalID     = "create"
+	inName      = "name"
+	inDesc      = "description"
+	inLength    = "duration"
+	inCustom    = "custom"
+	inSlots     = "slots"
+	inUsers     = "users"
 )
 
-var Commands = []discord.ApplicationCommandCreate{
-	discord.SlashCommandCreate{
-		Name:        Name,
+// Path is where the create subcommand lives: /<Top> create, or
+// /<Top> <Group> create when Group is set.
+type Path struct{ Top, Group string }
+
+// ErrPath is returned for a command name that is not one or two words.
+var ErrPath = errors.New("command name must be one word, or two words for a subcommand group")
+
+// ParsePath reads "name" or "name group"; empty means DefaultName.
+func ParsePath(s string) (Path, error) {
+	f := strings.Fields(strings.ToLower(s))
+	switch len(f) {
+	case 0:
+		return Path{Top: DefaultName}, nil
+	case 1:
+		return Path{Top: f[0]}, nil
+	case 2:
+		return Path{Top: f[0], Group: f[1]}, nil
+	}
+	return Path{}, ErrPath
+}
+
+// Commands is what to register for this path.
+func (p Path) Commands() []discord.ApplicationCommandCreate {
+	create := discord.ApplicationCommandOptionSubCommand{Name: Create, Description: "Start a ping group in this channel"}
+	opt := discord.ApplicationCommandOption(create)
+	if p.Group != "" {
+		opt = discord.ApplicationCommandOptionSubCommandGroup{
+			Name: p.Group, Description: "Ping groups",
+			Options: []discord.ApplicationCommandOptionSubCommand{create},
+		}
+	}
+	return []discord.ApplicationCommandCreate{discord.SlashCommandCreate{
+		Name:        p.Top,
 		Description: "Ping groups",
 		Contexts:    []discord.InteractionContextType{discord.InteractionContextTypeGuild},
-		Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionSubCommand{Name: Create, Description: "Start a ping group in this channel"},
-		},
-	},
+		Options:     []discord.ApplicationCommandOption{opt},
+	}}
+}
+
+// Matches reports whether d is this path's create command.
+func (p Path) Matches(d discord.SlashCommandInteractionData) bool {
+	return d.CommandPath() == p.path()
+}
+
+func (p Path) path() string {
+	if p.Group == "" {
+		return "/" + p.Top + "/" + Create
+	}
+	return "/" + p.Top + "/" + p.Group + "/" + Create
 }
 
 // Prefill is a suggestion shown in the modal; the person confirms or edits it.

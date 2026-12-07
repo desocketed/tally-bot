@@ -12,6 +12,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/disgoorg/snowflake/v2"
+
+	"ping-groups/internal/command"
 )
 
 type Config struct {
@@ -25,6 +27,11 @@ type Config struct {
 	// comma separated.
 	AllowedChannels []string       `toml:"allowed_channels"`
 	Allowed         []snowflake.ID `toml:"-"` // AllowedChannels, parsed
+
+	// Command is the slash command's name: "name", or "name group" to nest
+	// create under a subcommand group. Default $PING_GROUPS_COMMAND, else "ping".
+	Command     string       `toml:"command"`
+	CommandPath command.Path `toml:"-"` // Command, parsed
 
 	Suggest Suggest `toml:"suggest"`
 }
@@ -49,6 +56,7 @@ func Load(path string) (*Config, error) {
 		TokenFile: filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), "token"),
 		DataPath:  filepath.Join(os.Getenv("STATE_DIRECTORY"), "state.json"),
 		LogLevel:  cmp.Or(os.Getenv("PING_GROUPS_LOG_LEVEL"), "info"),
+		Command:   cmp.Or(os.Getenv("PING_GROUPS_COMMAND"), command.DefaultName),
 	}
 	c.Suggest = Suggest{
 		Enabled:  os.Getenv("PING_GROUPS_SUGGEST") == "1",
@@ -70,6 +78,9 @@ func Load(path string) (*Config, error) {
 		c.Allowed = append(c.Allowed, id)
 	}
 	var err error
+	if c.CommandPath, err = command.ParsePath(c.Command); err != nil {
+		return nil, fmt.Errorf("command %q: %w", c.Command, err)
+	}
 	if c.Token, err = readSecret(c.TokenFile, ErrToken); err != nil {
 		return nil, err
 	}

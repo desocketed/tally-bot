@@ -8,6 +8,8 @@ ConditionPathExists=%h/.config/ping-groups/token
 ExecStart=%h/.local/share/ping-groups/bin/ping-groups -config %h/.config/ping-groups/config.toml
 # The bot reads $CREDENTIALS_DIRECTORY/token and $STATE_DIRECTORY/state.json.
 Environment=CREDENTIALS_DIRECTORY=%h/.config/ping-groups
+# Slash command name (default ping); two words, like "name group", nest it.
+#Environment=PING_GROUPS_COMMAND=ping
 # Test mode: uncomment to limit the bot to these channel/thread IDs.
 #Environment=PING_GROUPS_ALLOWED_CHANNELS=123456789012345678
 # Suggestions (see README): uncomment, and put the API key in

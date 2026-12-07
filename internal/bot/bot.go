@@ -61,6 +61,7 @@ type Bot struct {
 	clock scheduler.Clock
 	sched *scheduler.Scheduler
 	only  []snowflake.ID // see Restrict
+	cmd   command.Path   // where the create command lives
 
 	sg    Suggester       // nil: suggestions off
 	buf   *suggest.Buffer // recent messages, memory only
@@ -68,8 +69,11 @@ type Bot struct {
 }
 
 func New(api API, st *store.Store, clock scheduler.Clock) *Bot {
-	return &Bot{api: api, st: st, clock: clock, sched: scheduler.New(clock)}
+	return &Bot{api: api, st: st, clock: clock, sched: scheduler.New(clock), cmd: command.Path{Top: command.DefaultName}}
 }
+
+// SetCommand sets where the create command is routed.
+func (b *Bot) SetCommand(p command.Path) { b.cmd = p }
 
 func endKey(role snowflake.ID) string { return "end:" + role.String() }
 
@@ -228,7 +232,7 @@ func (b *Bot) OnCommand(e *events.ApplicationCommandInteractionCreate) {
 		return
 	}
 	d := e.SlashCommandInteractionData()
-	if d.CommandName() != command.Name || d.SubCommandName == nil || *d.SubCommandName != command.Create {
+	if !b.cmd.Matches(d) {
 		return
 	}
 	if err := e.Modal(command.Modal(b.prefill(e.Channel().ID()))); err != nil {

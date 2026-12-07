@@ -15,7 +15,6 @@ import (
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/handler"
 
-	"ping-groups/internal/command"
 	"ping-groups/internal/config"
 	"ping-groups/internal/group"
 	"ping-groups/internal/logging"
@@ -66,6 +65,7 @@ func run(path string) error {
 	defer client.Close(context.Background())
 	b = pg.New(client.Rest, st, scheduler.Real)
 	b.Restrict(cfg.Allowed...)
+	b.SetCommand(cfg.CommandPath)
 	if len(cfg.Allowed) > 0 {
 		slog.Info("test mode: restricted to channels", "channels", cfg.AllowedChannels)
 	}
@@ -77,7 +77,7 @@ func run(path string) error {
 		slog.Info("suggestions on", "messages", s.Messages, "daily_cap", s.DailyCap)
 	}
 
-	if err := handler.SyncCommands(client, command.Commands, nil); err != nil {
+	if err := handler.SyncCommands(client, cfg.CommandPath.Commands(), nil); err != nil {
 		return err
 	}
 	recover.Run(st, client.Rest, scheduler.Real.Now(),
