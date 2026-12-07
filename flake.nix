@@ -18,7 +18,7 @@
           pname = "ping-groups";
           version = "0.1.0";
           src = self;
-          vendorHash = "sha256-MH7RIG4hrlykWtWtGWYzsncGlrZH1cFFrN3M7dBWAlI=";
+          vendorHash = "sha256-7/lyX9W5Tkold1yVMu9UNN0owZjc8XPwxZcIM1F9ou8=";
           env.CGO_ENABLED = 0;
           meta.mainProgram = "ping-groups";
         };
