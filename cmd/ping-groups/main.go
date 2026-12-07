@@ -29,6 +29,7 @@ import (
 	"ping-groups/internal/suggest"
 
 	pg "ping-groups/internal/bot"
+	"ping-groups/internal/hook"
 )
 
 func main() {
@@ -51,10 +52,11 @@ func run(path string) error {
 		return err
 	}
 
-	// Message content is privileged: ask for it only when suggestions are on.
-	intents := gateway.IntentGuilds
+	// Guild messages are needed to see mentions and replies; message content
+	// is privileged, so ask for it only when suggestions are on.
+	intents := gateway.IntentGuilds | gateway.IntentGuildMessages
 	if cfg.Suggest.Enabled {
-		intents |= gateway.IntentGuildMessages | gateway.IntentMessageContent
+		intents |= gateway.IntentMessageContent
 	}
 	gwOpts := []gateway.ConfigOpt{gateway.WithIntents(intents)}
 	sessionPath := session.Path(filepath.Dir(cfg.DataPath))
@@ -80,6 +82,10 @@ func run(path string) error {
 	b = pg.New(client.Rest, st, scheduler.Real)
 	b.Restrict(cfg.Allowed...)
 	b.SetCommand(cfg.CommandPath)
+	if to := os.Getenv("PING_GROUPS_HOOK_TO"); to != "" {
+		b.EnableHook(hook.Bus(to))
+		slog.Info("mention hook on", "to", to)
+	}
 	if len(cfg.Allowed) > 0 {
 		slog.Info("test mode: restricted to channels", "channels", cfg.AllowedChannels)
 	}
