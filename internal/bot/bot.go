@@ -267,7 +267,7 @@ func (b *Bot) OnModal(e *events.ModalSubmitInteractionCreate) {
 func (b *Bot) create(e *events.ModalSubmitInteractionCreate) {
 	g, err := command.Parse(e.Data, b.clock.Now())
 	if err != nil {
-		_ = e.CreateMessage(ephemeral(fail(err)))
+		_ = e.CreateMessage(b.retry(e.User().ID, e.Data, err))
 		return
 	}
 	guild := e.GuildID()
@@ -334,6 +334,10 @@ func (b *Bot) start(g *group.Group) error {
 // OnComponent handles the card's buttons and remind select.
 func (b *Bot) OnComponent(e *events.ComponentInteractionCreate) {
 	if !b.gate(e.Channel().ID(), e.CreateMessage) {
+		return
+	}
+	if e.Data.CustomID() == fixID {
+		b.fix(e)
 		return
 	}
 	a, role, err := button.Parse(e.Data.CustomID())

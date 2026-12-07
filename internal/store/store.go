@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/disgoorg/snowflake/v2"
 
@@ -18,8 +19,43 @@ import (
 )
 
 type state struct {
-	Groups map[string]group.Group  `json:"groups"`
-	Roles  map[string]snowflake.ID `json:"roles"` // role -> guild
+	Groups   map[string]group.Group  `json:"groups"`
+	Roles    map[string]snowflake.ID `json:"roles"` // role -> guild
+	Attempts map[string]Attempt      `json:"attempts,omitempty"`
+}
+
+// AttemptTTL is how long a failed create modal stays fixable.
+const AttemptTTL = 10 * time.Minute
+
+// Attempt is a user's last create modal values, kept so a failed submit can
+// be reopened pre-filled. Duration, Custom and Slots are the raw field values.
+type Attempt struct {
+	At       time.Time `json:"at"`
+	Name     string    `json:"name"`
+	Desc     string    `json:"desc"`
+	Duration string    `json:"duration"`
+	Custom   string    `json:"custom"`
+	Slots    string    `json:"slots"`
+}
+
+// PutAttempt records user's last attempt and drops every expired one.
+func (st *Store) PutAttempt(user snowflake.ID, a Attempt) error {
+	if st.s.Attempts == nil {
+		st.s.Attempts = map[string]Attempt{}
+	}
+	for k, old := range st.s.Attempts {
+		if a.At.Sub(old.At) > AttemptTTL {
+			delete(st.s.Attempts, k)
+		}
+	}
+	st.s.Attempts[key(user)] = a
+	return st.save()
+}
+
+// Attempt returns user's last attempt if it is no older than AttemptTTL at now.
+func (st *Store) Attempt(user snowflake.ID, now time.Time) (Attempt, bool) {
+	a, ok := st.s.Attempts[key(user)]
+	return a, ok && now.Sub(a.At) <= AttemptTTL
 }
 
 type Store struct {

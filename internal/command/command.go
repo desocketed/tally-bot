@@ -79,8 +79,18 @@ func (p Path) path() string {
 
 // Prefill is a suggestion shown in the modal; the person confirms or edits it.
 type Prefill struct {
-	Name, Desc, Duration string // Duration is one of the modal's 1h, 3h, tonight, 24h
+	Name, Desc, Duration string // Duration is one of the modal's 1h, 3h, tonight, 24h, custom
+	Custom, Slots        string // a retry also restores the custom text and the slots choice
 	Users                []snowflake.ID
+}
+
+// Submitted reads the values of a submitted modal back as a prefill, so a
+// failed submit can reopen with what the person typed.
+func Submitted(data discord.ModalSubmitInteractionData) Prefill {
+	return Prefill{
+		Name: data.Text(inName), Desc: data.Text(inDesc), Custom: data.Text(inCustom),
+		Duration: first(data.StringValues(inLength)), Slots: first(data.StringValues(inSlots)),
+	}
 }
 
 // Modal builds the create modal; a nil prefill gives the plain form.
@@ -99,6 +109,11 @@ func Modal(p *Prefill) discord.ModalCreate {
 	if p.Desc != "" {
 		desc = desc.WithValue(p.Desc)
 	}
+	custom := discord.NewShortTextInput(inCustom).
+		WithPlaceholder("15m to 72h, like 90m").WithMaxLength(16).WithRequired(false)
+	if p.Custom != "" {
+		custom = custom.WithValue(truncate(p.Custom, 16))
+	}
 	length := func(label, v string) discord.StringSelectMenuOption {
 		return opt(label, v).WithDefault(v == cmp.Or(p.Duration, "1h"))
 	}
@@ -108,14 +123,13 @@ func Modal(p *Prefill) discord.ModalCreate {
 		AddLabel("Duration", discord.NewStringSelectMenu(inLength, "How long",
 			length("1 hour", "1h"), length("3 hours", "3h"),
 			length("Tonight (02:00 New York)", "tonight"), length("24 hours", "24h"),
-			opt("Custom (below)", "custom"))).
-		AddLabel("Custom duration", discord.NewShortTextInput(inCustom).
-			WithPlaceholder("15m to 72h, like 90m").WithMaxLength(16).WithRequired(false))
+			opt("Custom (below)", "custom").WithDefault(p.Duration == "custom"))).
+		AddLabel("Custom duration", custom)
 	// Discord allows five components per modal: the suggested users take the
 	// slots select's place, and the group then has no limit.
 	if len(p.Users) == 0 {
 		return m.AddLabel("Max slots", discord.NewStringSelectMenu(inSlots, "Slots",
-			opt("No limit", "0").WithDefault(true), opt("4", "4"), opt("8", "8")))
+			slot("No limit", "0", p.Slots == "" || p.Slots == "0"), slot("4", "4", p.Slots == "4"), slot("8", "8", p.Slots == "8")))
 	}
 	menu := discord.NewUserSelectMenu(inUsers, "Nobody is pinged").
 		WithMinValues(0).WithMaxValues(25).WithRequired(false)
@@ -123,6 +137,18 @@ func Modal(p *Prefill) discord.ModalCreate {
 		menu.DefaultValues = append(menu.DefaultValues, discord.NewSelectMenuDefaultUser(u))
 	}
 	return m.AddLabel("Might be interested (not pinged)", menu)
+}
+
+func slot(label, v string, def bool) discord.StringSelectMenuOption {
+	return discord.NewStringSelectMenuOption(label, v).WithDefault(def)
+}
+
+// truncate cuts s to n runes; a retry must never exceed the input's own limit.
+func truncate(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }
 
 // Interested lists the users left in the suggestion select; they are never pinged.
