@@ -180,6 +180,13 @@ func TestPrefill(t *testing.T) {
 	}
 }
 
+func TestCanPing(t *testing.T) {
+	g := group.Group{Members: []snowflake.ID{1}}
+	if !CanPing(g, 1, 0) || CanPing(g, 2, 0) || !CanPing(g, 2, discord.PermissionManageMessages) {
+		t.Error("CanPing rules")
+	}
+}
+
 func TestCanEnd(t *testing.T) {
 	g := group.Group{Creator: 1}
 	if !CanEnd(g, 1, 0) || CanEnd(g, 2, 0) || !CanEnd(g, 2, discord.PermissionManageMessages) {

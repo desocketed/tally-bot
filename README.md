@@ -1,7 +1,7 @@
 # ping-groups
 
 A Discord bot for short-lived ping groups. `/ping create` opens a form (name,
-description, duration, slots); the bot makes a mentionable role with no
+description, duration, slots); the bot makes a non-mentionable role with no
 permissions and posts a card with Join, Leave, Ping now, End and a reminder
 select. When the group ends the role is deleted and the card greys out.
 

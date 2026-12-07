@@ -253,11 +253,16 @@ func (b *Bot) OnModal(e *events.ModalSubmitInteractionCreate) {
 		return
 	}
 	b.mu.Lock()
-	_, ok := b.st.Group(role)
+	g, ok := b.st.Group(role)
 	b.mu.Unlock()
-	msg := button.PingMessage(e.Data, role, e.User().ID)
-	if !ok {
+	var msg discord.MessageCreate
+	switch {
+	case !ok:
 		msg = ephemeral(ended)
+	case !CanPing(g, e.User().ID, memberPerms(e.Member())):
+		msg = ephemeral(membersOnly)
+	default:
+		msg = button.PingMessage(e.Data, role, e.User().ID)
 	}
 	if err := e.CreateMessage(msg); err != nil {
 		slog.Warn("ping", logging.KeyRole, role, logging.KeyErr, err)
@@ -308,7 +313,7 @@ func (b *Bot) start(g *group.Group) error {
 		return errRoleCap
 	}
 	none := discord.Permissions(0)
-	r, err := b.api.CreateRole(g.Guild, discord.RoleCreate{Name: g.Name, Permissions: &none, Mentionable: true})
+	r, err := b.api.CreateRole(g.Guild, discord.RoleCreate{Name: g.Name, Permissions: &none, Mentionable: false})
 	if err != nil {
 		return err
 	}
@@ -348,9 +353,12 @@ func (b *Bot) OnComponent(e *events.ComponentInteractionCreate) {
 		b.mu.Lock()
 		g, ok := b.st.Group(role)
 		b.mu.Unlock()
-		if ok {
+		switch {
+		case ok && !CanPing(g, e.User().ID, memberPerms(e.Member())):
+			err = e.CreateMessage(ephemeral(membersOnly))
+		case ok:
 			err = e.Modal(button.PingModal(g))
-		} else {
+		default:
 			err = e.CreateMessage(ephemeral(ended))
 		}
 		if err != nil {
@@ -442,6 +450,22 @@ func (b *Bot) setReminder(e *events.ComponentInteractionCreate, role, user snowf
 	}
 	b.armReminder(g, group.Reminder{User: user, Lead: lead})
 	return fmt.Sprintf("You will get a DM %s before the end.", short(lead))
+}
+
+// membersOnly is the answer to a ping from someone outside the group.
+var membersOnly = notice("Members only", "Join the group to ping it.")
+
+// CanPing is a current member of the group or anyone with Manage Messages.
+// The role is not mentionable, so this is the only way to ping it.
+func CanPing(g group.Group, user snowflake.ID, perms discord.Permissions) bool {
+	return slices.Contains(g.Members, user) || perms.Has(discord.PermissionManageMessages)
+}
+
+func memberPerms(m *discord.ResolvedMember) discord.Permissions {
+	if m == nil {
+		return 0
+	}
+	return m.Permissions
 }
 
 // CanEnd is the creator or anyone with Manage Messages.
