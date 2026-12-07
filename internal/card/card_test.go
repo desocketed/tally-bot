@@ -59,7 +59,7 @@ func TestEndedDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	if strings.Count(s, `"disabled":true`) != 5 || !strings.Contains(s, "Ended") {
+	if strings.Count(s, `"disabled":true`) != 6 || !strings.Contains(s, "Ended") {
 		t.Errorf("ended card = %s", s)
 	}
 }

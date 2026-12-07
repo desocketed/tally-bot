@@ -354,6 +354,14 @@ func (b *Bot) OnComponent(e *events.ComponentInteractionCreate) {
 		}
 		return
 	}
+	if a == button.Add {
+		b.openPicker(e, role)
+		return
+	}
+	if a == button.AddPick {
+		b.onPick(e, role)
+		return
+	}
 	if a == button.End {
 		b.end(e, role)
 		return

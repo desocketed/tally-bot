@@ -3,7 +3,7 @@ package button
 import "testing"
 
 func TestIDRoundTrip(t *testing.T) {
-	for _, a := range []Action{Join, Leave, Ping, End, Remind, PingSubmit} {
+	for _, a := range []Action{Join, Leave, Ping, End, Remind, PingSubmit, Add, AddPick} {
 		got, role, err := Parse(ID(a, 42))
 		if err != nil || got != a || role != 42 {
 			t.Errorf("%s: %s %d %v", a, got, role, err)

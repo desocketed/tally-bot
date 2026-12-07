@@ -21,6 +21,9 @@ const (
 	Ping   Action = "ping"
 	End    Action = "end"
 	Remind Action = "remind"
+	// Add opens the user select; AddPick is that select.
+	Add     Action = "add"
+	AddPick Action = "addpick"
 	// PingSubmit is the custom ID prefix of the ping modal.
 	PingSubmit Action = "pingmsg"
 )
@@ -38,7 +41,7 @@ func Parse(customID string) (Action, snowflake.ID, error) {
 		return "", 0, ErrUnknown
 	}
 	switch Action(a) {
-	case Join, Leave, Ping, End, Remind, PingSubmit:
+	case Join, Leave, Ping, End, Remind, PingSubmit, Add, AddPick:
 		return Action(a), role, nil
 	}
 	return "", 0, ErrUnknown
@@ -69,6 +72,26 @@ func PingModal(g group.Group) discord.ModalCreate {
 	return discord.NewModalCreate(ID(PingSubmit, g.Role), "Ping "+g.Name).
 		AddLabel("Message", discord.NewParagraphTextInput(pingInput).
 			WithMinLength(1).WithMaxLength(group.MessageMax).WithRequired(true))
+}
+
+// MaxPick is Discord's cap on a user select.
+const MaxPick = 25
+
+// AddPicker is the ephemeral user select for adding up to free people; free
+// below 1 means the group has no limit.
+func AddPicker(role snowflake.ID, free int) discord.MessageCreate {
+	n := MaxPick
+	if free > 0 {
+		n = min(free, MaxPick)
+	}
+	menu := discord.NewUserSelectMenu(ID(AddPick, role), "Pick people to add").
+		WithMinValues(1).WithMaxValues(n)
+	return discord.MessageCreate{
+		Content:         "Who should join?",
+		Flags:           discord.MessageFlagEphemeral,
+		Components:      []discord.LayoutComponent{discord.NewActionRow(menu)},
+		AllowedMentions: &discord.AllowedMentions{},
+	}
 }
 
 // PingMessage is the channel post for a ping: only the role may be mentioned.

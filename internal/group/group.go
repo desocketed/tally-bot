@@ -129,6 +129,19 @@ func (g *Group) Join(user snowflake.ID) error {
 	return nil
 }
 
+// Free is how many more people fit; -1 for a group without a limit.
+func (g Group) Free() int {
+	if g.Slots == 0 {
+		return -1
+	}
+	return max(g.Slots-len(g.Members), 0)
+}
+
+// CanAdd is the creator, a current member, or a moderator.
+func (g Group) CanAdd(user snowflake.ID, mod bool) bool {
+	return mod || user == g.Creator || slices.Contains(g.Members, user)
+}
+
 // Leave removes user.
 func (g *Group) Leave(user snowflake.ID) error {
 	i := slices.Index(g.Members, user)

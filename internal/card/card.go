@@ -46,6 +46,7 @@ func Build(g group.Group, ended bool) discord.ContainerComponent {
 		discord.NewActionRow(
 			discord.NewSuccessButton("Join", button.ID(button.Join, g.Role)).WithDisabled(ended),
 			discord.NewSecondaryButton("Leave", button.ID(button.Leave, g.Role)).WithDisabled(ended),
+			discord.NewSecondaryButton("Add people", button.ID(button.Add, g.Role)).WithDisabled(ended),
 			discord.NewPrimaryButton("Ping now", button.ID(button.Ping, g.Role)).WithDisabled(ended),
 			discord.NewDangerButton("End", button.ID(button.End, g.Role)).WithDisabled(ended),
 		),
