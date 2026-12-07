@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"ping-groups/internal/logging"
 	"ping-groups/internal/recover"
 	"ping-groups/internal/scheduler"
+	"ping-groups/internal/session"
 	"ping-groups/internal/store"
 	"ping-groups/internal/suggest"
 
@@ -53,9 +55,16 @@ func run(path string) error {
 	if cfg.Suggest.Enabled {
 		intents |= gateway.IntentGuildMessages | gateway.IntentMessageContent
 	}
+	gwOpts := []gateway.ConfigOpt{gateway.WithIntents(intents)}
+	sessionPath := session.Path(filepath.Dir(cfg.DataPath))
+	if s, ok := session.Take(sessionPath, time.Now()); ok {
+		slog.Info("resuming saved gateway session")
+		gwOpts = append(gwOpts, gateway.WithSessionID(s.ID),
+			gateway.WithSequence(s.Sequence), gateway.WithResumeURL(s.ResumeURL))
+	}
 	var b *pg.Bot
 	client, err := disgo.New(cfg.Token,
-		bot.WithGatewayConfigOpts(gateway.WithIntents(intents)),
+		bot.WithGatewayConfigOpts(gwOpts...),
 		bot.WithEventListenerFunc(func(e *events.GuildMessageCreate) { b.OnMessage(e) }),
 		bot.WithEventListenerFunc(func(e *events.ApplicationCommandInteractionCreate) { b.OnCommand(e) }),
 		bot.WithEventListenerFunc(func(e *events.ComponentInteractionCreate) { b.OnComponent(e) }),
@@ -98,6 +107,7 @@ func run(path string) error {
 	for {
 		select {
 		case <-ctx.Done():
+			saveSession(client.Gateway, sessionPath)
 			return nil
 		case <-tick.C:
 			var guilds []snowflake.ID
@@ -107,6 +117,31 @@ func run(path string) error {
 			b.Sweep(client.ID(), guilds...)
 		}
 	}
+}
+
+// closeResumable is a close code that is neither 1000 nor 1001, which would
+// make disgo drop the session instead of keeping it for a resume.
+const closeResumable = 4000
+
+// saveSession records the gateway session and closes the connection so that
+// Discord keeps the session. With nothing to resume it does nothing, and the
+// deferred client.Close shuts down as usual.
+func saveSession(gw gateway.Gateway, path string) {
+	id, seq, url := gw.SessionID(), gw.LastSequenceReceived(), gw.ResumeURL()
+	if id == nil || seq == nil || url == nil {
+		return
+	}
+	s, err := session.New(*id, *seq, *url, time.Now())
+	if err == nil {
+		err = session.Save(path, s)
+	}
+	if err != nil {
+		slog.Warn("gateway session not saved", logging.KeyErr, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	gw.CloseWithCode(ctx, closeResumable, "restarting")
 }
 
 // sweepEvery is how often roles are swept after the startup sweep.
