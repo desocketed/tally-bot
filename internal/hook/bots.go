@@ -13,8 +13,9 @@ const (
 	BotWindow = 3 * time.Minute
 	// BotMessages is the fewest messages from other bots within BotWindow.
 	BotMessages = 2
-	// BotCooldown is the least gap between two alarms for one channel.
-	BotCooldown = 10 * time.Minute
+	// BotCooldown is the least gap between two alarms for one channel: a
+	// sample, so a long bot conversation costs at most one look an hour.
+	BotCooldown = time.Hour
 	// BotQuiet is how long after the bot's own post in a channel it stays quiet there.
 	BotQuiet = 5 * time.Minute
 )
