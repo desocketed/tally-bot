@@ -71,6 +71,8 @@ type Bot struct {
 
 	hook    hook.Sender // nil: nobody is told when the bot is addressed
 	limiter *hook.Limiter
+
+	music *musicLinks // nil: music links are ignored
 }
 
 func New(api API, st *store.Store, clock scheduler.Clock) *Bot {
@@ -213,6 +215,9 @@ func (b *Bot) EnableSuggest(s Suggester, buf *suggest.Buffer, n int) {
 func (b *Bot) OnMessage(e *events.GuildMessageCreate) {
 	m := e.Message
 	b.forward(e)
+	if links := b.musicLinks(e.ChannelID, m); len(links) > 0 {
+		go b.replyMusic(e.ChannelID, m, links)
+	}
 	if b.buf == nil || m.Content == "" || !b.Allowed(e.ChannelID) {
 		return
 	}

@@ -26,6 +26,12 @@ type fakeAPI struct {
 	created    []string          // role names
 	history    []discord.Message // newest first, like Discord
 	historyErr error
+	sent       []sent
+}
+
+type sent struct {
+	channel snowflake.ID
+	msg     discord.MessageCreate
 }
 
 func (f *fakeAPI) GetRoles(snowflake.ID, ...rest.RequestOpt) ([]discord.Role, error) {
@@ -46,7 +52,8 @@ func (f *fakeAPI) DeleteRole(_, role snowflake.ID, _ ...rest.RequestOpt) error {
 func (f *fakeAPI) AddMemberRole(_, _, _ snowflake.ID, _ ...rest.RequestOpt) error    { return nil }
 func (f *fakeAPI) RemoveMemberRole(_, _, _ snowflake.ID, _ ...rest.RequestOpt) error { return nil }
 
-func (f *fakeAPI) CreateMessage(snowflake.ID, discord.MessageCreate, ...rest.RequestOpt) (*discord.Message, error) {
+func (f *fakeAPI) CreateMessage(channel snowflake.ID, m discord.MessageCreate, _ ...rest.RequestOpt) (*discord.Message, error) {
+	f.sent = append(f.sent, sent{channel, m})
 	return &discord.Message{ID: 99}, nil
 }
 
