@@ -74,6 +74,8 @@ type Bot struct {
 	limiter  *hook.Limiter
 
 	music *musicLinks // nil: music links are ignored
+
+	parent ParentOf // nil: threads count only by their own id
 }
 
 func New(api API, st *store.Store, clock scheduler.Clock) *Bot {
@@ -238,7 +240,7 @@ func (b *Bot) EnableHook(send hook.Sender, channels ...snowflake.ID) {
 // hookEvent classifies m, posted in channel, for the hook: nothing while the
 // hook is off or outside its channels, or when m does not address self.
 func (b *Bot) hookEvent(channel snowflake.ID, m discord.Message, self snowflake.ID) (hook.Event, bool) {
-	if b.hook == nil || !slices.Contains(b.hookOnly, channel) {
+	if b.hook == nil || !b.listed(b.hookOnly, channel) {
 		return hook.Event{}, false
 	}
 	hm := hook.Message{Channel: channel, ID: m.ID, Author: m.Author.ID, AuthorIsBot: m.Author.Bot}
@@ -248,7 +250,7 @@ func (b *Bot) hookEvent(channel snowflake.ID, m discord.Message, self snowflake.
 	if r := m.ReferencedMessage; r != nil {
 		hm.ReplyToAuthor = r.Author.ID
 	}
-	return hook.Classify(hm, self, b.hookOnly)
+	return hook.Classify(hm, self, nil) // channel checked above, threads included
 }
 
 // forward tells the manager, ids only, that the bot was addressed. It never replies.

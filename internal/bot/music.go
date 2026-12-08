@@ -64,7 +64,7 @@ func (m *musicLinks) first(message snowflake.ID, now time.Time) bool {
 // musicLinks returns the links of m to answer, or none: music off, an
 // music channel list that lacks the channel, a bot author, a repeat.
 func (b *Bot) musicLinks(channel snowflake.ID, m discord.Message) []string {
-	if b.music == nil || !slices.Contains(b.music.only, channel) || m.Author.Bot {
+	if b.music == nil || !b.listed(b.music.only, channel) || m.Author.Bot {
 		return nil
 	}
 	links := music.Find(m.Content)

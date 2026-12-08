@@ -90,6 +90,7 @@ func run(path string) error {
 	defer client.Close(context.Background())
 	b = pg.New(client.Rest, st, scheduler.Real)
 	b.Restrict(cfg.Allowed...)
+	b.SetParents(pg.Parents(client.Caches, client.Rest))
 	b.SetCommand(cfg.CommandPath)
 	if to := os.Getenv("PING_GROUPS_HOOK_TO"); to != "" {
 		if len(cfg.HookIDs) == 0 {

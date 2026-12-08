@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
 
 	"ping-groups/internal/hook"
 )
@@ -36,5 +37,34 @@ func TestHookEventGate(t *testing.T) {
 	}
 	if _, ok := b.hookEvent(elsewhere, mention, self); ok {
 		t.Error("general list must not widen the hook")
+	}
+}
+
+func TestThreadUnderListedChannel(t *testing.T) {
+	const self, listedThread, otherThread = 99, 20, 21
+	mention := discord.Message{ID: 1, Author: discord.User{ID: 5}, Mentions: []discord.User{{ID: self}}}
+	b, _ := musicBot(t)
+	b.EnableHook(func(hook.Event) error { return nil }, allowed)
+	b.SetParents(func(c snowflake.ID) (snowflake.ID, bool) {
+		switch c {
+		case listedThread:
+			return allowed, true
+		case otherThread:
+			return elsewhere, true
+		}
+		return 0, false
+	})
+	if _, ok := b.hookEvent(listedThread, mention, self); !ok {
+		t.Error("hook: thread under a listed channel")
+	}
+	if _, ok := b.hookEvent(otherThread, mention, self); ok {
+		t.Error("hook: thread under an unlisted channel")
+	}
+	link := "https://open.spotify.com/track/a"
+	if got := b.musicLinks(listedThread, msg(2, link)); len(got) != 1 {
+		t.Errorf("music: thread under a listed channel: %v", got)
+	}
+	if got := b.musicLinks(otherThread, msg(3, link)); got != nil {
+		t.Errorf("music: thread under an unlisted channel: %v", got)
 	}
 }
