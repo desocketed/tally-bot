@@ -1,0 +1,67 @@
+// Package music finds music links in chat and looks up the official YouTube
+// video of the same track through the Odesli (song.link) API.
+package music
+
+import (
+	"net/url"
+	"slices"
+	"strings"
+)
+
+// MaxLinks caps how many links of one message are looked up.
+const MaxLinks = 3
+
+// Find returns the Spotify, Apple Music, Tidal, Deezer and SoundCloud track
+// or album links in text, in order, without duplicates and at most MaxLinks.
+// YouTube links are never returned. Each whitespace-separated word is parsed
+// as a URL on its own; markdown and angle brackets around it are ignored.
+func Find(text string) []string {
+	var out []string
+	for _, w := range strings.Fields(text) {
+		i := strings.Index(w, "https://")
+		if j := strings.Index(w, "http://"); j >= 0 && (i < 0 || j < i) {
+			i = j
+		}
+		if i < 0 {
+			continue
+		}
+		l, ok := classify(strings.TrimRight(w[i:], ">)]}.,!?;:'\"*_~|"))
+		if !ok || slices.Contains(out, l) {
+			continue
+		}
+		out = append(out, l)
+		if len(out) == MaxLinks {
+			break
+		}
+	}
+	return out
+}
+
+func classify(raw string) (string, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.Port() != "" {
+		return "", false
+	}
+	seg := strings.FieldsFunc(u.Path, func(r rune) bool { return r == '/' })
+	has := func(names ...string) bool {
+		return slices.ContainsFunc(seg, func(s string) bool { return slices.Contains(names, s) })
+	}
+	var ok bool
+	switch strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.") {
+	case "open.spotify.com":
+		if len(seg) > 0 && strings.HasPrefix(seg[0], "intl-") {
+			seg = seg[1:]
+		}
+		ok = len(seg) >= 2 && (seg[0] == "track" || seg[0] == "album")
+	case "music.apple.com":
+		ok = has("album", "song")
+	case "tidal.com", "listen.tidal.com", "deezer.com":
+		ok = has("track", "album")
+	case "soundcloud.com", "m.soundcloud.com":
+		ok = len(seg) >= 2 && !slices.Contains(soundcloudReserved, seg[0])
+	}
+	return u.String(), ok
+}
+
+// soundcloudReserved are first path segments that are pages, not artists.
+var soundcloudReserved = []string{"discover", "search", "you", "stream", "upload", "settings", "pages", "charts", "terms-of-use", "messages", "notifications", "people"}
