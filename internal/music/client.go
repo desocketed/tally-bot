@@ -280,10 +280,24 @@ func send(hc *http.Client, req *http.Request) (b []byte, found bool, pause time.
 	case http.StatusNotFound, http.StatusBadRequest:
 		return nil, false, 0, nil
 	default:
-		return nil, false, 0, fmt.Errorf("music: %s %s: %s", method, host(url), resp.Status)
+		return nil, false, 0, &StatusError{Code: resp.StatusCode, msg: fmt.Sprintf("music: %s %s: %s", method, host(url), resp.Status)}
 	}
 	b, err = io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	return b, err == nil, 0, err
+}
+
+// StatusError is an answer with an unexpected status.
+type StatusError struct {
+	Code int
+	msg  string
+}
+
+func (e *StatusError) Error() string { return e.msg }
+
+// hasStatus reports whether err is a StatusError with code.
+func hasStatus(err error, code int) bool {
+	var se *StatusError
+	return errors.As(err, &se) && se.Code == code
 }
 
 // host is the host of url, for errors without the query.

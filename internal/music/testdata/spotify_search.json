@@ -1,0 +1,14 @@
+{
+ "tracks": {
+  "href": "https://api.spotify.com/v1/search?query=track%3A%22Never+Gonna+Give+You+Up%22+artist%3A%22Rick+Astley%22&type=track&offset=0&limit=5",
+  "items": [
+   {"name": "Never Gonna Give You Up - Live", "type": "track", "id": "1LiveLiveLiveLiveLive0",
+    "artists": [{"name": "Rick Astley", "type": "artist"}],
+    "external_urls": {"spotify": "https://open.spotify.com/track/1LiveLiveLiveLiveLive0"}},
+   {"name": "Never Gonna Give You Up", "type": "track", "id": "4PTG3Z6ehGkBFwjybzWkR8",
+    "artists": [{"name": "Rick Astley", "type": "artist"}],
+    "external_urls": {"spotify": "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"}}
+  ],
+  "limit": 5, "offset": 0, "total": 2
+ }
+}
