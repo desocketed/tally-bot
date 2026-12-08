@@ -68,6 +68,10 @@ func (b *Bot) onMusicComponent(e *events.ComponentInteractionCreate) {
 	m := b.music
 	switch a {
 	case MusicMine:
+		if a, ok := b.supportedNotice(user, key); ok {
+			err = e.CreateMessage(a.create())
+			break
+		}
 		if _, ok := m.Prefs.Get(user); !ok {
 			text, comps := pickMenu(key, false)
 			err = e.CreateMessage(answer{text, comps}.create())
@@ -83,6 +87,10 @@ func (b *Bot) onMusicComponent(e *events.ComponentInteractionCreate) {
 		values := e.StringSelectMenuInteractionData().Values
 		if len(values) == 0 {
 			return
+		}
+		if values[0] == otherChoice {
+			err = e.Modal(requestForm(key))
+			break
 		}
 		if values[0] == forgetChoice {
 			if err = m.Prefs.Clear(user); err != nil {
@@ -115,17 +123,27 @@ func (b *Bot) onMusicComponent(e *events.ComponentInteractionCreate) {
 	}
 }
 
-// onMusicModal handles the key modals.
+// onMusicModal handles the key modals and the request modal.
 func (b *Bot) onMusicModal(e *events.ModalSubmitInteractionCreate) {
 	reply := func(m discord.MessageCreate) error { return e.CreateMessage(m) }
 	if !b.musicHere(e.Channel().ID(), reply) {
 		return
 	}
 	ref, err := ParseMusicID(e.Data.CustomID)
-	if err != nil || ref.Action != MusicKeyForm {
+	if err != nil {
 		return
 	}
 	user := e.User().ID
+	if ref.Action == MusicRequest {
+		a := b.request(user, e.Channel().ID(), e.Data.Text(inRequestService), e.Data.Text(inRequestNote))
+		if err := e.CreateMessage(a.create()); err != nil {
+			slog.Warn("music: answer request", logging.KeyErr, err)
+		}
+		return
+	}
+	if ref.Action != MusicKeyForm {
+		return
+	}
 	d, _ := music.Lookup(ref.Service)
 	k := music.Secret{}
 	for _, f := range d.Key.Fields {

@@ -28,6 +28,8 @@ type Music struct {
 	Keyed map[music.Service]music.KeyedClient
 	Prefs *music.Prefs
 	Keys  *music.Keys
+	// Requests holds the "Other service…" requests; nil turns them off.
+	Requests *music.Requests
 	// Beta lists the channels (or threads) that get the v2 reply and where
 	// the v2 interactions work. They count as music channels too.
 	Beta []snowflake.ID

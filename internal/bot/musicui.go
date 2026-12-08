@@ -23,6 +23,7 @@ const (
 	MusicAddKey  MusicAction = "addkey"  // "Add key" in the key prompt
 	MusicKeyForm MusicAction = "keyform" // the key modal
 	MusicRmKey   MusicAction = "rmkey"   // "Remove key" in the key prompt
+	MusicRequest MusicAction = "request" // the "Other service…" modal
 )
 
 const musicPrefix = "mu:"
@@ -57,7 +58,7 @@ func ParseMusicID(id string) (MusicRef, error) {
 	a, s, withService := strings.Cut(head, "/")
 	r := MusicRef{Action: MusicAction(a), Service: music.Service(s), Key: key}
 	switch r.Action {
-	case MusicMine, MusicPick, MusicChange:
+	case MusicMine, MusicPick, MusicChange, MusicRequest:
 		if withService {
 			return MusicRef{}, errMusicID
 		}
@@ -117,12 +118,14 @@ func musicRows(r music.Result, found map[music.Service]string, keyed map[music.S
 // forgetChoice is the select value that clears a saved service.
 const forgetChoice = "forget"
 
-// pickMenu asks for a service; with forget it offers to forget the saved one.
+// pickMenu asks for a service, or for a new one by "Other service…"; with
+// forget it offers to forget the saved one.
 func pickMenu(key string, forget bool) (string, []discord.LayoutComponent) {
 	var opts []discord.StringSelectMenuOption
 	for _, s := range music.Searchable() {
 		opts = append(opts, discord.NewStringSelectMenuOption(s.Name(), string(s)))
 	}
+	opts = append(opts, discord.NewStringSelectMenuOption("Other service…", otherChoice))
 	if forget {
 		opts = append(opts, discord.NewStringSelectMenuOption("Forget my choice", forgetChoice))
 	}

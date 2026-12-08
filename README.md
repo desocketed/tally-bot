@@ -127,6 +127,18 @@ or echoed. The key is used for search only. The contributor or a server
 admin (Administrator or Manage Server) gets a "Remove key" button in the
 same prompt. There are no slash commands.
 
+The service select also offers "Other service…": a form for a service name
+and an optional note. The request is kept in `music-requests.json` (mode
+0600: name, requester, channel, time, note) and forwarded to the hook target
+as a `music-request` alarm with the requester, the channel and the name cut
+to letters, digits, spaces and `.-+` (40 characters at most); the note is
+never forwarded or logged. Each user may send 3 requests in 24 hours, and a
+service already requested by anyone is not requested again. Without the hook
+(`PING_GROUPS_HOOK_TO` and `hook_channels`) requests are only stored. Once a
+requested service is supported but still needs a developer key, its
+requester's next "🎧 Mine" answers, once, that it is supported and offers
+"Add key".
+
 Each service is one file, `internal/music/svc_<name>.go`, listed once in
 `internal/music/registry.go`: its name, track key and link builder, its
 keyless search by title and artist if any, and, for a service that needs a

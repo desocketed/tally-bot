@@ -94,8 +94,13 @@ func musicBotWith(t *testing.T) (*Bot, *fakeAPI, *fakeSpotify) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	requests, err := music.OpenRequests(filepath.Join(dir, "requests.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	sp := &fakeSpotify{}
-	b.EnableMusic(Music{Resolver: tracks, Keyed: map[music.Service]music.KeyedClient{music.Spotify: sp}, Prefs: prefs, Keys: keys, Beta: []snowflake.ID{allowed}}, plain)
+	b.EnableMusic(Music{Resolver: tracks, Keyed: map[music.Service]music.KeyedClient{music.Spotify: sp},
+		Prefs: prefs, Keys: keys, Requests: requests, Beta: []snowflake.ID{allowed}}, plain)
 	return b, api, sp
 }
 
@@ -399,7 +404,7 @@ func TestPickMenuForget(t *testing.T) {
 		}
 		return vs
 	}
-	if _, comps := pickMenu("dz:2", false); strings.Join(values(comps), ",") != "youtube_music,apple,deezer,spotify" {
+	if _, comps := pickMenu("dz:2", false); strings.Join(values(comps), ",") != "youtube_music,apple,deezer,spotify,"+otherChoice {
 		t.Errorf("first pick: %v", values(comps))
 	}
 	if _, comps := pickMenu("dz:2", true); !strings.HasSuffix(strings.Join(values(comps), ","), ","+forgetChoice) {
