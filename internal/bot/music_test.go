@@ -1,8 +1,12 @@
 package bot
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/disgoorg/disgo/discord"
@@ -11,27 +15,86 @@ import (
 	"ping-groups/internal/music"
 )
 
-type fakeFinder map[string]music.Video // missing link: not sure
+// fakeResolver answers by track key; a missing key is not sure.
+type fakeResolver map[string]music.Result
 
-func (f fakeFinder) YouTube(_ context.Context, link string) (music.Video, bool, error) {
+func (f fakeResolver) Resolve(_ context.Context, link string) (music.Result, error) {
 	if link == "https://open.spotify.com/track/broken" {
-		return music.Video{}, false, errors.New("odesli down")
+		return music.Result{}, errors.New("lookup down")
 	}
-	v, ok := f[link]
-	return v, ok, nil
+	return f[music.Key(link)], nil
 }
+
+// fakeSpotify accepts goodKey and finds every track at spotifyLink.
+type fakeSpotify struct {
+	down     bool // Validate cannot reach Spotify
+	searched int
+	forgot   int
+}
+
+var goodKey = music.SpotifyKey{ClientID: "client-id-777", Secret: "very-secret-888"}
+
+const spotifyLink = "https://open.spotify.com/track/found"
+
+func (f *fakeSpotify) Validate(_ context.Context, k music.SpotifyKey) error {
+	switch {
+	case f.down:
+		return errors.New("spotify: connection refused")
+	case k != goodKey:
+		return music.ErrBadKey
+	}
+	return nil
+}
+
+func (f *fakeSpotify) Search(_ context.Context, k music.SpotifyKey, _ music.Track) (string, bool, error) {
+	f.searched++
+	return spotifyLink, k == goodKey, nil
+}
+
+func (f *fakeSpotify) Forget() { f.forgot++ }
 
 const allowed, elsewhere = snowflake.ID(10), snowflake.ID(11)
 
+func found(key string, from music.Service, yt string, links map[music.Service]string) music.Result {
+	return music.Result{Key: key, From: from, Track: music.Track{Title: "T", Artist: "A"},
+		YouTube: music.Video{URL: yt}, Found: true, Links: links}
+}
+
+var tracks = fakeResolver{
+	"sp:a": found("sp:a", music.Spotify, "https://www.youtube.com/watch?v=A", map[music.Service]string{
+		music.Spotify:      "https://open.spotify.com/track/a",
+		music.YouTubeMusic: "https://music.youtube.com/watch?v=A",
+		music.Deezer:       "https://www.deezer.com/track/9",
+	}),
+	"td:1": found("td:1", music.Tidal, "https://www.youtube.com/watch?v=A", map[music.Service]string{
+		music.Tidal: "https://tidal.com/track/1", music.YouTubeMusic: "https://music.youtube.com/watch?v=A",
+	}),
+	"dz:2": found("dz:2", music.Deezer, "https://www.youtube.com/watch?v=B", map[music.Service]string{
+		music.Deezer: "https://www.deezer.com/track/2", music.YouTubeMusic: "https://music.youtube.com/watch?v=B",
+		music.Apple: "https://music.apple.com/us/album/x/1?i=2",
+	}),
+}
+
 func musicBot(t *testing.T) (*Bot, *fakeAPI) {
+	b, api, _ := musicBotWith(t)
+	return b, api
+}
+
+func musicBotWith(t *testing.T) (*Bot, *fakeAPI, *fakeSpotify) {
 	api := &fakeAPI{}
 	b := newBot(t, api)
-	b.EnableMusic(fakeFinder{
-		"https://open.spotify.com/track/a": {URL: "https://www.youtube.com/watch?v=A"},
-		"https://tidal.com/track/1":        {URL: "https://www.youtube.com/watch?v=A"},
-		"https://deezer.com/track/2":       {URL: "https://www.youtube.com/watch?v=B"},
-	}, allowed)
-	return b, api
+	dir := t.TempDir()
+	prefs, err := music.OpenPrefs(filepath.Join(dir, "prefs.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := music.OpenKeys(filepath.Join(dir, "keys.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := &fakeSpotify{}
+	b.EnableMusic(Music{Resolver: tracks, Spotify: sp, Prefs: prefs, Keys: keys}, allowed)
+	return b, api, sp
 }
 
 func msg(id snowflake.ID, text string) discord.Message {
@@ -65,7 +128,7 @@ func TestMusicLinksGate(t *testing.T) {
 		t.Errorf("music channel outside the general list: %v", got)
 	}
 	empty := newBot(t, &fakeAPI{})
-	empty.EnableMusic(fakeFinder{})
+	empty.EnableMusic(Music{Resolver: tracks})
 	if got := empty.musicLinks(allowed, msg(6, link)); got != nil {
 		t.Errorf("empty music list: %v", got)
 	}
@@ -76,26 +139,72 @@ func TestMusicLinksGate(t *testing.T) {
 	}
 }
 
+func TestMusicHere(t *testing.T) {
+	b, _ := musicBot(t)
+	var got []discord.MessageCreate
+	reply := func(m discord.MessageCreate) error { got = append(got, m); return nil }
+	if !b.musicHere(allowed, reply) || len(got) != 0 {
+		t.Error("music channel refused")
+	}
+	if b.musicHere(elsewhere, reply) || len(got) != 1 {
+		t.Fatal("other channel let through")
+	}
+	if got[0].Content != "Music lives in <#10>." || !got[0].Flags.Has(discord.MessageFlagEphemeral) {
+		t.Errorf("answer %q", got[0].Content)
+	}
+}
+
+// buttons flattens rows into label → url (or custom_id for regular buttons).
+func buttons(t *testing.T, rows []discord.LayoutComponent) ([]string, map[string]string) {
+	var order []string
+	to := map[string]string{}
+	for _, r := range rows {
+		row, ok := r.(discord.ActionRowComponent)
+		if !ok {
+			t.Fatalf("not an action row: %T", r)
+		}
+		if len(row.Components) > buttonsPerRow {
+			t.Errorf("row of %d", len(row.Components))
+		}
+		for _, c := range row.Components {
+			bc := c.(discord.ButtonComponent)
+			order = append(order, bc.Label)
+			if bc.Style == discord.ButtonStyleLink {
+				to[bc.Label] = bc.URL
+			} else {
+				to[bc.Label] = bc.CustomID
+			}
+		}
+	}
+	return order, to
+}
+
 func TestReplyMusic(t *testing.T) {
 	b, api := musicBot(t)
 	m := msg(7, "")
 	b.replyMusic(allowed, m, []string{"https://open.spotify.com/track/a", "https://tidal.com/track/1",
 		"https://open.spotify.com/track/broken", "https://deezer.com/track/2"})
-	if len(api.sent) != 1 {
-		t.Fatalf("%d messages, want 1", len(api.sent))
+	if len(api.sent) != 2 {
+		t.Fatalf("%d messages, want one per video", len(api.sent))
 	}
-	s := api.sent[0]
-	if s.channel != allowed || s.msg.Content != "https://www.youtube.com/watch?v=A\nhttps://www.youtube.com/watch?v=B" {
-		t.Errorf("sent %q to %v", s.msg.Content, s.channel)
+	for i, want := range []string{"https://www.youtube.com/watch?v=A", "https://www.youtube.com/watch?v=B"} {
+		s := api.sent[i]
+		if s.channel != allowed || s.msg.Content != want {
+			t.Errorf("sent %q to %v", s.msg.Content, s.channel)
+		}
+		if r := s.msg.MessageReference; r == nil || *r.MessageID != 7 {
+			t.Error("not a reply to the message")
+		}
+		if am := s.msg.AllowedMentions; am == nil || am.RepliedUser || len(am.Parse) != 0 {
+			t.Error("the reply may ping")
+		}
+		if s.msg.Flags.Has(discord.MessageFlagSuppressEmbeds) {
+			t.Error("the YouTube link should embed")
+		}
 	}
-	if r := s.msg.MessageReference; r == nil || *r.MessageID != 7 {
-		t.Error("not a reply to the message")
-	}
-	if am := s.msg.AllowedMentions; am == nil || am.RepliedUser || len(am.Parse) != 0 {
-		t.Error("the reply may ping")
-	}
-	if s.msg.Flags.Has(discord.MessageFlagSuppressEmbeds) {
-		t.Error("the YouTube link should embed")
+	order, _ := buttons(t, api.sent[1].msg.Components)
+	if strings.Join(order, ",") != "YouTube Music,Apple Music,Deezer,Spotify ⚙,🎧 Mine" {
+		t.Errorf("buttons %v", order)
 	}
 }
 
@@ -104,5 +213,175 @@ func TestReplyMusicNothingSure(t *testing.T) {
 	b.replyMusic(allowed, msg(8, ""), []string{"https://soundcloud.com/x/fan-remix", "https://open.spotify.com/track/broken"})
 	if len(api.sent) != 0 {
 		t.Errorf("posted %d messages without an official video", len(api.sent))
+	}
+}
+
+func TestMusicRows(t *testing.T) {
+	cases := []struct {
+		name    string
+		r       music.Result
+		spotify string
+		keyed   bool
+		want    string
+	}{
+		{"unmatched services left out, no key", tracks["td:1"], "", false,
+			"YouTube Music,Spotify ⚙,Tidal,🎧 Mine"},
+		{"key but no Spotify match: left out", tracks["td:1"], "", true,
+			"YouTube Music,Tidal,🎧 Mine"},
+		{"key and a Spotify match", tracks["dz:2"], spotifyLink, true,
+			"YouTube Music,Apple Music,Deezer,Spotify,🎧 Mine"},
+		{"posted Spotify link needs no key", tracks["sp:a"], "", false,
+			"YouTube Music,Deezer,Spotify,🎧 Mine"},
+	}
+	for _, c := range cases {
+		order, to := buttons(t, musicRows(c.r, c.spotify, c.keyed))
+		if got := strings.Join(order, ","); got != c.want {
+			t.Errorf("%s: %s", c.name, got)
+		}
+		if to["🎧 Mine"] != MusicID(MusicMine, c.r.Key) {
+			t.Errorf("%s: mine id %q", c.name, to["🎧 Mine"])
+		}
+	}
+	_, to := buttons(t, musicRows(tracks["dz:2"], spotifyLink, true))
+	if to["Spotify"] != spotifyLink || to["Deezer"] != "https://www.deezer.com/track/2" {
+		t.Errorf("links %v", to)
+	}
+	// Six buttons wrap into a second row.
+	six := found("td:1", music.Tidal, "y", map[music.Service]string{music.Tidal: "t", music.YouTubeMusic: "y",
+		music.Apple: "a", music.Deezer: "d"})
+	if rows := musicRows(six, "s", true); len(rows) != 2 {
+		t.Errorf("%d rows for six buttons", len(rows))
+	}
+}
+
+func TestMusicIDRoundTrip(t *testing.T) {
+	for _, a := range []MusicAction{MusicMine, MusicPick, MusicChange, MusicSetup, MusicAddKey, MusicKeyForm, MusicRmKey} {
+		for _, key := range []string{"sp:4PTG3Z6ehGkBFwjybzWkR8", "am:gb:1559885421", "sc:artist/track"} {
+			id := MusicID(a, key)
+			if len(id) > 100 {
+				t.Errorf("%s longer than Discord allows", id)
+			}
+			got, k, err := ParseMusicID(id)
+			if err != nil || got != a || k != key {
+				t.Errorf("%s: %v %q %v", id, got, k, err)
+			}
+		}
+	}
+	for _, bad := range []string{"join:1", "mu:", "mu:mine:", "mu:nope:sp:a", "mu:mine:zz:1"} {
+		if _, _, err := ParseMusicID(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestMine(t *testing.T) {
+	b, _, sp := musicBotWith(t)
+	ctx := context.Background()
+	const user = 5
+	a := b.mine(ctx, user, 0, "dz:2")
+	if !strings.Contains(a.text, "Which service") {
+		t.Errorf("no saved service: %q", a.text)
+	}
+	if err := b.music.Prefs.Set(user, music.Apple); err != nil {
+		t.Fatal(err)
+	}
+	a = b.mine(ctx, user, 0, "dz:2")
+	if _, to := buttons(t, a.comps); a.text != "https://music.apple.com/us/album/x/1?i=2" || to["Change service"] != MusicID(MusicChange, "dz:2") {
+		t.Errorf("apple: %q %v", a.text, to)
+	}
+	a = b.mine(ctx, user, 0, "td:1")
+	if a.text != "No confident Apple Music match for this track." {
+		t.Errorf("unmatched: %q", a.text)
+	}
+	_ = b.music.Prefs.Set(user, music.Spotify)
+	a = b.mine(ctx, user, 0, "td:1")
+	if _, to := buttons(t, a.comps); a.text != "Spotify needs a developer key." || to["Add key"] != MusicID(MusicAddKey, "td:1") {
+		t.Errorf("spotify without a key: %q %v", a.text, to)
+	}
+	if err := b.music.Keys.SetSpotify(music.Contributed{Key: goodKey, By: 6}); err != nil {
+		t.Fatal(err)
+	}
+	if a = b.mine(ctx, user, 0, "td:1"); a.text != spotifyLink || sp.searched != 1 {
+		t.Errorf("spotify with a key: %q", a.text)
+	}
+}
+
+func TestKeyPrompt(t *testing.T) {
+	c := music.Contributed{Key: goodKey, By: 6}
+	if _, comps := keyPrompt("td:1", c, true, 5, 0); comps != nil {
+		t.Error("remove offered to someone else")
+	}
+	for _, who := range []struct {
+		user  snowflake.ID
+		perms discord.Permissions
+	}{{6, 0}, {5, discord.PermissionAdministrator}, {5, discord.PermissionManageGuild}} {
+		text, comps := keyPrompt("td:1", c, true, who.user, who.perms)
+		if _, to := buttons(t, comps); to["Remove key"] != MusicID(MusicRmKey, "td:1") || !strings.Contains(text, "<@6>") {
+			t.Errorf("%v: %q %v", who, text, to)
+		}
+	}
+}
+
+func TestPickMenuForget(t *testing.T) {
+	values := func(comps []discord.LayoutComponent) []string {
+		var vs []string
+		for _, o := range comps[0].(discord.ActionRowComponent).Components[0].(discord.StringSelectMenuComponent).Options {
+			vs = append(vs, o.Value)
+		}
+		return vs
+	}
+	if _, comps := pickMenu("dz:2", false); strings.Join(values(comps), ",") != "youtube_music,apple,deezer,spotify" {
+		t.Errorf("first pick: %v", values(comps))
+	}
+	if _, comps := pickMenu("dz:2", true); !strings.HasSuffix(strings.Join(values(comps), ","), ","+forgetChoice) {
+		t.Errorf("change: %v", values(comps))
+	}
+}
+
+// TestSpotifyKeyNeverLogged runs every key path with the default logger
+// captured and checks neither the key nor the answers hold it.
+func TestSpotifyKeyNeverLogged(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	b, _, sp := musicBotWith(t)
+	ctx := context.Background()
+	var answers []string
+	bad := music.SpotifyKey{ClientID: "client-id-777", Secret: "wrong-secret-999"}
+	answers = append(answers, b.saveSpotifyKey(ctx, 5, bad, "td:1").text)
+	if _, ok := b.music.Keys.Spotify(); ok {
+		t.Error("refused key stored")
+	}
+	sp.down = true
+	answers = append(answers, b.saveSpotifyKey(ctx, 5, goodKey, "td:1").text)
+	sp.down = false
+	padded := music.SpotifyKey{ClientID: " " + goodKey.ClientID + " ", Secret: goodKey.Secret + "\n"}
+	a := b.saveSpotifyKey(ctx, 5, padded, "td:1")
+	answers = append(answers, a.text)
+	if a.text != spotifyLink {
+		t.Errorf("valid key answer %q", a.text)
+	}
+	if c, ok := b.music.Keys.Spotify(); !ok || c.Key != goodKey || c.By != 5 {
+		t.Error("valid key not stored with its contributor")
+	}
+	answers = append(answers, b.removeSpotifyKey(7, 0).text)
+	if _, ok := b.music.Keys.Spotify(); !ok {
+		t.Error("removed by someone else")
+	}
+	answers = append(answers, b.removeSpotifyKey(5, 0).text)
+	if _, ok := b.music.Keys.Spotify(); ok {
+		t.Error("contributor could not remove it")
+	}
+
+	out := logs.String() + strings.Join(answers, "\n")
+	if !strings.Contains(logs.String(), "spotify key contributed") {
+		t.Errorf("nothing logged at all? %s", logs.String())
+	}
+	for _, secret := range []string{goodKey.ClientID, goodKey.Secret, bad.Secret} {
+		if strings.Contains(out, secret) {
+			t.Errorf("%q leaked:\n%s", secret, out)
+		}
 	}
 }

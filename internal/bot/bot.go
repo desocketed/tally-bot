@@ -43,6 +43,7 @@ type API interface {
 	UpdateMessage(channel, message snowflake.ID, m discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
 	CreateDMChannel(user snowflake.ID, opts ...rest.RequestOpt) (*discord.DMChannel, error)
 	GetMessages(channel, around, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error)
+	UpdateInteractionResponse(app snowflake.ID, token string, m discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
 	GetAuditLog(guild, user snowflake.ID, action discord.AuditLogEvent, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) (*discord.AuditLog, error)
 }
 
@@ -317,6 +318,10 @@ func (b *Bot) OnCommand(e *events.ApplicationCommandInteractionCreate) {
 
 // OnModal handles the create and ping modals.
 func (b *Bot) OnModal(e *events.ModalSubmitInteractionCreate) {
+	if isMusicID(e.Data.CustomID) { // music has its own channel list
+		b.onMusicModal(e)
+		return
+	}
 	if !b.gate(e.Channel().ID(), e.CreateMessage) {
 		return
 	}
@@ -416,6 +421,10 @@ func (b *Bot) start(g *group.Group) error {
 
 // OnComponent handles the card's buttons and remind select.
 func (b *Bot) OnComponent(e *events.ComponentInteractionCreate) {
+	if isMusicID(e.Data.CustomID()) { // music has its own channel list
+		b.onMusicComponent(e)
+		return
+	}
 	if !b.gate(e.Channel().ID(), e.CreateMessage) {
 		return
 	}

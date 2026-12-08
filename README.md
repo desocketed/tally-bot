@@ -95,6 +95,27 @@ the top three are checked and one is posted only if the title matches (case,
 punctuation and remaster or edit tails aside, and not a live, remix or other
 version the original is not) and the main artist matches. When unsure, the
 bot says nothing. One lookup runs at a time, 6 s apart, cached for a day.
+A thread under a listed channel counts as listed (this holds for
+`hook_channels` too).
+
+Under the video sits a row of link buttons: YouTube Music, Apple Music (the
+keyless iTunes Search API), Deezer (its keyless search) and Spotify, plus the
+posted link's own service, which is always there. The same matching rules
+apply to each; a service without a confident match is left out. Then
+"🎧 Mine" answers, only to the person clicking, with the track on their
+service. The first click asks for the service with a select and remembers it
+(`music-prefs.json` in the state directory); every answer has a
+"Change service" button, whose select also offers "Forget my choice". Button
+ids carry the track, so old replies keep working after a restart.
+
+Spotify search needs a developer key that someone contributes. Without one
+the row shows "Spotify ⚙", which leads to "Add key": a form for a Spotify
+app's client ID and secret, checked with a client-credentials token request
+and stored in `music-keys.json` (mode 0600, with who gave it), never logged
+or echoed. The key is used for search only. The contributor or a server
+admin (Administrator or Manage Server) gets a "Remove key" button in the
+same prompt. There are no slash commands. Music buttons and forms used
+outside the music channels answer "Music lives in #…".
 
 This needs the Message Content intent: turn it on in the developer portal
 (Bot, Privileged Gateway Intents) before enabling, or the gateway refuses

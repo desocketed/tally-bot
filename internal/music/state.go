@@ -40,7 +40,7 @@ func (p *Prefs) Get(user snowflake.ID) (Service, bool) {
 
 // Set saves user's service; only Searchable services can be saved.
 func (p *Prefs) Set(user snowflake.ID, s Service) error {
-	if !isSearchable(s) {
+	if !s.Searchable() {
 		return errors.New("music: not a service to save")
 	}
 	p.mu.Lock()
@@ -72,15 +72,6 @@ func (p *Prefs) Clear(user snowflake.ID) error {
 		return err
 	}
 	return nil
-}
-
-func isSearchable(s Service) bool {
-	for _, x := range Searchable {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // Contributed is a developer key and who gave it.

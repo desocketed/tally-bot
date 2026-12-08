@@ -27,6 +27,7 @@ type fakeAPI struct {
 	history    []discord.Message // newest first, like Discord
 	historyErr error
 	sent       []sent
+	answers    []discord.MessageUpdate // interaction responses edited
 }
 
 type sent struct {
@@ -59,6 +60,11 @@ func (f *fakeAPI) CreateMessage(channel snowflake.ID, m discord.MessageCreate, _
 
 func (f *fakeAPI) UpdateMessage(_, _ snowflake.ID, _ discord.MessageUpdate, _ ...rest.RequestOpt) (*discord.Message, error) {
 	f.updated++
+	return &discord.Message{}, nil
+}
+
+func (f *fakeAPI) UpdateInteractionResponse(_ snowflake.ID, _ string, m discord.MessageUpdate, _ ...rest.RequestOpt) (*discord.Message, error) {
+	f.answers = append(f.answers, m)
 	return &discord.Message{}, nil
 }
 

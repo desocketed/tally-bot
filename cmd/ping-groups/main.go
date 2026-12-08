@@ -110,7 +110,17 @@ func run(path string) error {
 	case cfg.Music && len(cfg.MusicIDs) == 0:
 		slog.Warn("music links stay off: they need music_channels")
 	case cfg.Music:
-		b.EnableMusic(music.NewClient(), cfg.MusicIDs...)
+		dir := filepath.Dir(cfg.DataPath)
+		prefs, err := music.OpenPrefs(filepath.Join(dir, "music-prefs.json"))
+		if err != nil {
+			return err
+		}
+		keys, err := music.OpenKeys(filepath.Join(dir, "music-keys.json"))
+		if err != nil {
+			return err
+		}
+		b.EnableMusic(pg.Music{Resolver: music.NewClient(), Spotify: music.NewSpotifyClient(),
+			Prefs: prefs, Keys: keys}, cfg.MusicIDs...)
 		slog.Info("music links on", "channels", cfg.MusicChannels)
 	}
 

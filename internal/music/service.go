@@ -22,6 +22,9 @@ const (
 // these can be someone's saved service.
 var Searchable = []Service{YouTubeMusic, Apple, Deezer, Spotify}
 
+// Searchable reports whether s is one of Searchable.
+func (s Service) Searchable() bool { return slices.Contains(Searchable, s) }
+
 // Valid reports whether s is a known service.
 func (s Service) Valid() bool {
 	return slices.Contains([]Service{Spotify, Apple, YouTubeMusic, Tidal, Deezer, SoundCloud}, s)

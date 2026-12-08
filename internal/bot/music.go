@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -15,13 +14,28 @@ import (
 	"ping-groups/internal/music"
 )
 
-// YouTubeFinder finds a track's official YouTube video; ok is false when
-// there is none or it is not sure.
-type YouTubeFinder interface {
-	YouTube(ctx context.Context, link string) (v music.Video, ok bool, err error)
+// Resolver looks a music link's track up on every keyless service.
+type Resolver interface {
+	Resolve(ctx context.Context, link string) (music.Result, error)
 }
 
-// MusicBudget bounds the lookups for one message, queueing included.
+// SpotifySearcher searches Spotify with a contributed key.
+type SpotifySearcher interface {
+	Validate(ctx context.Context, k music.SpotifyKey) error
+	Search(ctx context.Context, k music.SpotifyKey, t music.Track) (link string, ok bool, err error)
+	Forget()
+}
+
+// Music is what the music feature needs.
+type Music struct {
+	Resolver Resolver
+	Spotify  SpotifySearcher
+	Prefs    *music.Prefs
+	Keys     *music.Keys
+}
+
+// MusicBudget bounds the lookups for one message or interaction, queueing
+// included.
 const MusicBudget = 2 * time.Minute
 
 // musicSeenFor is how long a handled message id is remembered, so a replayed
@@ -29,20 +43,21 @@ const MusicBudget = 2 * time.Minute
 const musicSeenFor = time.Hour
 
 type musicLinks struct {
+	Music
 	only []snowflake.ID // channels music acts in; never empty
-	yt   YouTubeFinder
 	mu   sync.Mutex
 	seen map[snowflake.ID]time.Time
 }
 
 // EnableMusic answers music links in channels, and only there, with the
-// track's official YouTube video. Without channels it stays off.
-func (b *Bot) EnableMusic(yt YouTubeFinder, channels ...snowflake.ID) {
+// track's official YouTube video and a row of links to the other services.
+// Without channels it stays off.
+func (b *Bot) EnableMusic(m Music, channels ...snowflake.ID) {
 	if len(channels) == 0 {
 		b.music = nil
 		return
 	}
-	b.music = &musicLinks{only: channels, yt: yt, seen: map[snowflake.ID]time.Time{}}
+	b.music = &musicLinks{Music: m, only: channels, seen: map[snowflake.ID]time.Time{}}
 }
 
 // first reports whether message is new, and remembers it.
@@ -74,34 +89,79 @@ func (b *Bot) musicLinks(channel snowflake.ID, m discord.Message) []string {
 	return links
 }
 
-// replyMusic looks each link up and replies to m with the official YouTube
-// links found, one per line, letting Discord embed them. Nothing found,
-// nothing posted.
+// replyMusic looks each link up and replies to m once per track with an
+// official YouTube video: the video's link, which Discord plays inline, and
+// the row of service links. Nothing found, nothing posted.
 func (b *Bot) replyMusic(channel snowflake.ID, m discord.Message, links []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), MusicBudget)
 	defer cancel()
-	var found []string
+	var posted []string
 	for _, l := range links {
-		v, ok, err := b.music.yt.YouTube(ctx, l)
+		r, err := b.music.Resolver.Resolve(ctx, l)
 		if err != nil {
 			slog.Warn("music: lookup", logging.KeyErr, err)
 			continue
 		}
-		if ok && !slices.Contains(found, v.URL) {
-			found = append(found, v.URL)
+		if !r.Found || slices.Contains(posted, r.YouTube.URL) {
+			continue
+		}
+		posted = append(posted, r.YouTube.URL)
+		_, keyed := b.music.spotifyKey()
+		var spotify string
+		if keyed {
+			spotify, _ = b.music.linkOn(ctx, r, music.Spotify)
+		}
+		id := m.ID
+		reply := discord.MessageCreate{
+			Content:          r.YouTube.URL,
+			Components:       musicRows(r, spotify, keyed),
+			MessageReference: &discord.MessageReference{MessageID: &id, ChannelID: &channel},
+			AllowedMentions:  &discord.AllowedMentions{Parse: []discord.AllowedMentionType{}},
+			Flags:            discord.MessageFlagSuppressNotifications,
+		}
+		if _, err := b.api.CreateMessage(channel, reply); err != nil {
+			slog.Warn("music: reply", logging.KeyErr, err)
 		}
 	}
-	if len(found) == 0 {
-		return
+}
+
+func (m *musicLinks) spotifyKey() (music.Contributed, bool) {
+	if m.Keys == nil {
+		return music.Contributed{}, false
 	}
-	id := m.ID
-	reply := discord.MessageCreate{
-		Content:          strings.Join(found, "\n"),
-		MessageReference: &discord.MessageReference{MessageID: &id, ChannelID: &channel},
-		AllowedMentions:  &discord.AllowedMentions{Parse: []discord.AllowedMentionType{}},
-		Flags:            discord.MessageFlagSuppressNotifications,
+	return m.Keys.Spotify()
+}
+
+type linkState int
+
+const (
+	linkNone    linkState = iota // no confident match
+	linkFound                    // the link
+	linkNeedKey                  // the service needs a key nobody contributed
+)
+
+// linkOn is r's link on s, searching Spotify with the contributed key when
+// it has one.
+func (m *musicLinks) linkOn(ctx context.Context, r music.Result, s music.Service) (string, linkState) {
+	if l := r.Links[s]; l != "" {
+		return l, linkFound
 	}
-	if _, err := b.api.CreateMessage(channel, reply); err != nil {
-		slog.Warn("music: reply", logging.KeyErr, err)
+	if s != music.Spotify {
+		return "", linkNone
 	}
+	k, ok := m.spotifyKey()
+	if !ok || m.Spotify == nil {
+		return "", linkNeedKey
+	}
+	if r.Track.Title == "" {
+		return "", linkNone
+	}
+	l, found, err := m.Spotify.Search(ctx, k.Key, r.Track)
+	if err != nil {
+		slog.Warn("music: spotify search", logging.KeyErr, err)
+	}
+	if !found {
+		return "", linkNone
+	}
+	return l, linkFound
 }
