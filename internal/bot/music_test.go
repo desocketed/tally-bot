@@ -168,8 +168,8 @@ func TestReplyMusicPlainOutsideBeta(t *testing.T) {
 	if len(s.msg.Components) != 0 {
 		t.Error("the plain reply has components")
 	}
-	if r := s.msg.MessageReference; r == nil || *r.MessageID != 7 {
-		t.Error("not a reply to the message")
+	if s.msg.MessageReference != nil {
+		t.Error("the plain reply carries a reply header")
 	}
 }
 
@@ -241,8 +241,8 @@ func TestReplyMusic(t *testing.T) {
 		if s.channel != allowed || s.msg.Content != want {
 			t.Errorf("sent %q to %v", s.msg.Content, s.channel)
 		}
-		if r := s.msg.MessageReference; r == nil || *r.MessageID != 7 {
-			t.Error("not a reply to the message")
+		if s.msg.MessageReference != nil {
+			t.Error("the reply carries a reply header")
 		}
 		if am := s.msg.AllowedMentions; am == nil || am.RepliedUser || len(am.Parse) != 0 {
 			t.Error("the reply may ping")

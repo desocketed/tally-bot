@@ -121,12 +121,10 @@ func (b *Bot) replyMusicV1(channel snowflake.ID, m discord.Message, links []stri
 	if len(found) == 0 {
 		return
 	}
-	id := m.ID
 	reply := discord.MessageCreate{
-		Content:          strings.Join(found, "\n"),
-		MessageReference: &discord.MessageReference{MessageID: &id, ChannelID: &channel},
-		AllowedMentions:  &discord.AllowedMentions{Parse: []discord.AllowedMentionType{}},
-		Flags:            discord.MessageFlagSuppressNotifications,
+		Content:         strings.Join(found, "\n"),
+		AllowedMentions: &discord.AllowedMentions{Parse: []discord.AllowedMentionType{}},
+		Flags:           discord.MessageFlagSuppressNotifications,
 	}
 	if _, err := b.api.CreateMessage(channel, reply); err != nil {
 		slog.Warn("music: reply", logging.KeyErr, err)
@@ -155,13 +153,11 @@ func (b *Bot) replyMusic(channel snowflake.ID, m discord.Message, links []string
 		if keyed {
 			spotify, _ = b.music.linkOn(ctx, r, music.Spotify)
 		}
-		id := m.ID
 		reply := discord.MessageCreate{
-			Content:          r.YouTube.URL,
-			Components:       musicRows(r, spotify, keyed),
-			MessageReference: &discord.MessageReference{MessageID: &id, ChannelID: &channel},
-			AllowedMentions:  &discord.AllowedMentions{Parse: []discord.AllowedMentionType{}},
-			Flags:            discord.MessageFlagSuppressNotifications,
+			Content:         r.YouTube.URL,
+			Components:      musicRows(r, spotify, keyed),
+			AllowedMentions: &discord.AllowedMentions{Parse: []discord.AllowedMentionType{}},
+			Flags:           discord.MessageFlagSuppressNotifications,
 		}
 		if _, err := b.api.CreateMessage(channel, reply); err != nil {
 			slog.Warn("music: reply", logging.KeyErr, err)
