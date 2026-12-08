@@ -186,29 +186,25 @@ func (c *Client) lookup(ctx context.Context, link string) (Result, time.Duration
 	}
 	r.YouTube, r.Found = Video{URL: WatchURL(s.VideoID), Title: s.Title, Artists: s.Artists}, true
 	r.Links[YouTubeMusic] = YouTubeMusicURL(s.VideoID)
-	for _, cat := range []struct {
-		s     Service
-		url   string
-		parse func([]byte) ([]Candidate, error)
-	}{{Apple, ITunesSearchURL(t), ParseITunesSearch}, {Deezer, DeezerSearchURL(t), ParseDeezerSearch}} {
-		if _, own := r.Links[cat.s]; own {
+	for _, d := range services {
+		if _, own := r.Links[d.ID]; own || d.Search == nil {
 			continue
 		}
-		body, found, p, err := c.do(ctx, http.MethodGet, cat.url, nil)
+		body, found, p, err := c.do(ctx, http.MethodGet, d.Search.URL(t), nil)
 		pause = max(pause, p)
 		if err != nil || !found {
 			if err != nil {
-				slog.Warn("music: catalog search", "service", cat.s, logging.KeyErr, err)
+				slog.Warn("music: catalog search", "service", d.ID, logging.KeyErr, err)
 			}
 			continue
 		}
-		cands, err := cat.parse(body)
+		cands, err := d.Search.Parse(body)
 		if err != nil {
-			slog.Warn("music: catalog answer", "service", cat.s, logging.KeyErr, err)
+			slog.Warn("music: catalog answer", "service", d.ID, logging.KeyErr, err)
 			continue
 		}
 		if best, ok := Best(t, cands); ok {
-			r.Links[cat.s] = best.URL
+			r.Links[d.ID] = best.URL
 		}
 	}
 	return r, pause, nil

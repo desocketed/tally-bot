@@ -1,6 +1,33 @@
 package music
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
+
+// TestRegistryOrder pins what the registry replaced: the button order, the
+// keyless catalogs searched, and every service's name.
+func TestRegistryOrder(t *testing.T) {
+	if got := Searchable(); !slices.Equal(got, []Service{YouTubeMusic, Apple, Deezer, Spotify}) {
+		t.Errorf("searchable %v", got)
+	}
+	var cats []Service
+	for _, d := range Services() {
+		if d.Search != nil {
+			cats = append(cats, d.ID)
+		}
+	}
+	if !slices.Equal(cats, []Service{Apple, Deezer}) {
+		t.Errorf("catalogs %v", cats)
+	}
+	names := map[Service]string{Spotify: "Spotify", Apple: "Apple Music", YouTubeMusic: "YouTube Music",
+		Tidal: "Tidal", Deezer: "Deezer", SoundCloud: "SoundCloud", "nope": "nope"}
+	for s, n := range names {
+		if s.Name() != n || s.Valid() != (s != "nope") {
+			t.Errorf("%s: %q %v", s, s.Name(), s.Valid())
+		}
+	}
+}
 
 func TestKeyRoundTrip(t *testing.T) {
 	cases := []struct{ link, key string }{

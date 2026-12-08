@@ -59,7 +59,7 @@ const buttonsPerRow = 5
 // is left out, like any unmatched service.
 func musicRows(r music.Result, spotify string, keyed bool) []discord.LayoutComponent {
 	var bs []discord.InteractiveComponent
-	for _, s := range music.Searchable {
+	for _, s := range music.Searchable() {
 		l := r.Links[s]
 		if s == music.Spotify && l == "" {
 			l = spotify
@@ -92,7 +92,7 @@ const forgetChoice = "forget"
 // pickMenu asks for a service; with forget it offers to forget the saved one.
 func pickMenu(key string, forget bool) (string, []discord.LayoutComponent) {
 	var opts []discord.StringSelectMenuOption
-	for _, s := range music.Searchable {
+	for _, s := range music.Searchable() {
 		opts = append(opts, discord.NewStringSelectMenuOption(s.Name(), string(s)))
 	}
 	if forget {
