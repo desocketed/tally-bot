@@ -150,7 +150,13 @@ func (st *Store) save() error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(st.path), ".state-*")
+	return WriteFile(st.path, b)
+}
+
+// WriteFile replaces path with b atomically: a synced temporary file in the
+// same directory, renamed over it.
+func WriteFile(path string, b []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".state-*")
 	if err != nil {
 		return err
 	}
@@ -166,5 +172,5 @@ func (st *Store) save() error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), st.path)
+	return os.Rename(f.Name(), path)
 }
