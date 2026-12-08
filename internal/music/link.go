@@ -15,7 +15,14 @@ const MaxLinks = 3
 // links in text (albums and playlists are skipped), in order, without duplicates and at most MaxLinks.
 // YouTube links are never returned. Each whitespace-separated word is parsed
 // as a URL on its own; markdown and angle brackets around it are ignored.
-func Find(text string) []string {
+func Find(text string) []string { return find(text, false) }
+
+// FindWithYouTube is Find that also returns YouTube and YouTube Music watch
+// links (see YouTubeVideoID); whether the video is a music track is only
+// known once it is looked up.
+func FindWithYouTube(text string) []string { return find(text, true) }
+
+func find(text string, youTube bool) []string {
 	var out []string
 	for _, w := range strings.Fields(text) {
 		i := strings.Index(w, "https://")
@@ -25,7 +32,7 @@ func Find(text string) []string {
 		if i < 0 {
 			continue
 		}
-		l, ok := classify(strings.TrimRight(w[i:], ">)]}.,!?;:'\"*_~|"))
+		l, ok := classify(strings.TrimRight(w[i:], ">)]}.,!?;:'\"*_~|"), youTube)
 		if !ok || slices.Contains(out, l) {
 			continue
 		}
@@ -37,7 +44,7 @@ func Find(text string) []string {
 	return out
 }
 
-func classify(raw string) (string, bool) {
+func classify(raw string, youTube bool) (string, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.Port() != "" {
 		return "", false
@@ -59,6 +66,8 @@ func classify(raw string) (string, bool) {
 		ok = has("track")
 	case "soundcloud.com", "m.soundcloud.com":
 		ok = len(seg) == 2 && !slices.Contains(soundcloudReserved, seg[0])
+	default:
+		ok = youTube && YouTubeVideoID(u) != ""
 	}
 	return u.String(), ok
 }

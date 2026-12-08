@@ -22,7 +22,7 @@ const considered = 3
 // No match gives false: better no post than a wrong one.
 func Match(t Track, songs []Song) (Song, bool) {
 	for _, s := range songs[:min(len(songs), considered)] {
-		if s.VideoType != "MUSIC_VIDEO_TYPE_ATV" && s.VideoType != "MUSIC_VIDEO_TYPE_OMV" {
+		if !s.Official() {
 			continue
 		}
 		if Same(t, s.Title, s.Artists) {

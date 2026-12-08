@@ -152,13 +152,17 @@ func (c *Client) Resolve(ctx context.Context, link string) (Result, error) {
 
 func (c *Client) lookup(ctx context.Context, link string) (Result, time.Duration, error) {
 	r := Result{Links: map[Service]string{}}
+	key := Key(link)
+	if _, s, ok := FromKey(key); ok {
+		r.From = s
+		r.Links[s] = link
+	}
+	if r.From == YouTubeMusic {
+		return c.lookupVideo(ctx, r, strings.TrimPrefix(key, youTubeMusicDef.Short+":"))
+	}
 	src, ok := sourceFor(link)
 	if !ok {
 		return r, 0, nil
-	}
-	if _, s, ok := FromKey(Key(link)); ok {
-		r.From = s
-		r.Links[s] = link
 	}
 	body, found, pause, err := c.do(ctx, http.MethodGet, src.url, nil)
 	if err != nil || !found {
@@ -184,6 +188,35 @@ func (c *Client) lookup(ctx context.Context, link string) (Result, time.Duration
 	if !ok {
 		return r, 0, nil
 	}
+	return r, max(pause, c.catalogs(ctx, &r, s)), nil
+}
+
+// lookupVideo looks a posted YouTube video up: YouTube Music's watch queue
+// must class it as a music track (Song.Official), and then names it. Any
+// other video is not found, logged at debug level only.
+func (c *Client) lookupVideo(ctx context.Context, r Result, videoID string) (Result, time.Duration, error) {
+	body, found, pause, err := c.do(ctx, http.MethodPost, nextURL, nextBody(videoID))
+	if err != nil || !found {
+		return r, pause, err
+	}
+	s, err := ParseNext(body, videoID)
+	if errors.Is(err, ErrNoTrack) || err == nil && !s.Official() {
+		slog.Debug("music: not a music track", "video", videoID, "type", s.VideoType)
+		return r, 0, nil
+	}
+	if err != nil {
+		return r, 0, err
+	}
+	r.Track = Track{Title: s.Title, Artist: strings.Join(s.Artists, ", ")}
+	return r, c.catalogs(ctx, &r, s), nil
+}
+
+// catalogs records s as r's YouTube match, then searches the keyless
+// catalogs of the other services for r.Track, keeping what Best is sure of;
+// a failure there only drops that service. It returns the longest pause a
+// service asked for.
+func (c *Client) catalogs(ctx context.Context, r *Result, s Song) (pause time.Duration) {
+	t := r.Track
 	r.YouTube, r.Found = Video{URL: WatchURL(s.VideoID), Title: s.Title, Artists: s.Artists}, true
 	r.Links[YouTubeMusic] = YouTubeMusicURL(s.VideoID)
 	for _, d := range services {
@@ -207,7 +240,7 @@ func (c *Client) lookup(ctx context.Context, link string) (Result, time.Duration
 			r.Links[d.ID] = best.URL
 		}
 	}
-	return r, pause, nil
+	return pause
 }
 
 func (c *Client) cached(link string) (entry, bool) {

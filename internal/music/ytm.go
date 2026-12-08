@@ -141,6 +141,96 @@ func song(cols []flexColumn, videoID string) (Song, bool) {
 	return s, s.VideoID != "" && s.Title != "" && len(s.Artists) > 0
 }
 
+// nextURL is the YouTube Music web client's watch queue for a video, which
+// classes the video (musicVideoType) and credits its artists.
+const nextURL = "https://music.youtube.com/youtubei/v1/next?prettyPrint=false"
+
+func nextBody(videoID string) []byte {
+	b, _ := json.Marshal(map[string]any{
+		"context": map[string]any{"client": map[string]string{
+			"clientName": clientName, "clientVersion": clientVersion, "hl": "en", "gl": "US"}},
+		"videoId": videoID,
+	})
+	return b
+}
+
+type nextResponse struct {
+	Contents struct {
+		Watch struct {
+			Tabbed struct {
+				Results struct {
+					Tabs []struct {
+						Tab struct {
+							Content struct {
+								Queue struct {
+									Content struct {
+										Panel struct {
+											Contents []struct {
+												Video *struct {
+													VideoID string `json:"videoId"`
+													Title   runs   `json:"title"`
+													Byline  runs   `json:"longBylineText"`
+													Nav     struct {
+														Watch struct {
+															Config struct {
+																Music struct {
+																	VideoType string `json:"musicVideoType"`
+																} `json:"watchEndpointMusicConfig"`
+															} `json:"watchEndpointMusicSupportedConfigs"`
+														} `json:"watchEndpoint"`
+													} `json:"navigationEndpoint"`
+												} `json:"playlistPanelVideoRenderer"`
+											} `json:"contents"`
+										} `json:"playlistPanelRenderer"`
+									} `json:"content"`
+								} `json:"musicQueueRenderer"`
+							} `json:"content"`
+						} `json:"tabRenderer"`
+					} `json:"tabs"`
+				} `json:"watchNextTabbedResultsRenderer"`
+			} `json:"tabbedRenderer"`
+		} `json:"singleColumnMusicWatchNextResultsRenderer"`
+	} `json:"contents"`
+}
+
+// ParseNext reads videoID's entry of a watch queue answer: its title, its
+// artists (the byline before the first " • ") and its musicVideoType.
+// ErrNoTrack when the queue does not hold the video or it lacks either.
+func ParseNext(b []byte, videoID string) (Song, error) {
+	var r nextResponse
+	if err := json.Unmarshal(b, &r); err != nil {
+		return Song{}, err
+	}
+	for _, tab := range r.Contents.Watch.Tabbed.Results.Tabs {
+		for _, c := range tab.Tab.Content.Queue.Content.Panel.Contents {
+			v := c.Video
+			if v == nil || v.VideoID != videoID || len(v.Title.Runs) == 0 {
+				continue
+			}
+			s := Song{VideoID: videoID, Title: strings.TrimSpace(v.Title.Runs[0].Text), VideoType: v.Nav.Watch.Config.Music.VideoType}
+			for _, r := range v.Byline.Runs {
+				if r.Text == " • " {
+					break
+				}
+				if !isJoiner(r.Text) {
+					s.Artists = append(s.Artists, strings.TrimSpace(r.Text))
+				}
+			}
+			if s.Title == "" || len(s.Artists) == 0 {
+				return Song{}, ErrNoTrack
+			}
+			return s, nil
+		}
+	}
+	return Song{}, ErrNoTrack
+}
+
+// Official reports whether s is a music track: catalog audio (ATV) or an
+// official music video (OMV), not an upload (UGC) or anything else.
+func (s Song) Official() bool {
+	return s.VideoType == "MUSIC_VIDEO_TYPE_ATV" || s.VideoType == "MUSIC_VIDEO_TYPE_OMV"
+}
+
 // isJoiner is the text between two artist runs.
 func isJoiner(t string) bool {
 	switch strings.TrimSpace(t) {
