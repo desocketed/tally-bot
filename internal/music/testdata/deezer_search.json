@@ -1,0 +1,9 @@
+{
+ "data": [
+  {"id": 3786363472, "type": "track", "title": "Never Gonna Give You Up", "title_short": "Never Gonna Give You Up",
+   "link": "https://www.deezer.com/track/3786363472", "artist": {"id": 1263, "name": "Rick Astley", "type": "artist"}},
+  {"id": 3794269282, "type": "track", "title": "Never Gonna Give You Up", "title_short": "Never Gonna Give You Up",
+   "link": "https://www.deezer.com/track/3794269282", "artist": {"id": 1263, "name": "Rick Astley", "type": "artist"}}
+ ],
+ "total": 2
+}

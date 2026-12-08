@@ -21,27 +21,53 @@ const considered = 3
 //
 // No match gives false: better no post than a wrong one.
 func Match(t Track, songs []Song) (Song, bool) {
-	title := fold(baseTitle(t.Title))
-	credits := folded(artists(t.Artist))
-	if title == "" || len(credits) == 0 {
-		return Song{}, false
-	}
 	for _, s := range songs[:min(len(songs), considered)] {
 		if s.VideoType != "MUSIC_VIDEO_TYPE_ATV" && s.VideoType != "MUSIC_VIDEO_TYPE_OMV" {
 			continue
 		}
-		if fold(baseTitle(s.Title)) != title || version(s.Title) != version(t.Title) {
-			continue
-		}
-		var theirs []string
-		for _, a := range s.Artists {
-			theirs = append(theirs, folded(artists(a))...)
-		}
-		if len(theirs) > 0 && (slices.Contains(theirs, credits[0]) || slices.Contains(credits, theirs[0])) {
+		if Same(t, s.Title, s.Artists) {
 			return s, true
 		}
 	}
 	return Song{}, false
+}
+
+// Candidate is one search result of another service.
+type Candidate struct {
+	Title   string
+	Artists []string
+	URL     string
+}
+
+// Best is the first of the top results that Same accepts, by the same rules
+// as Match; false when none is sure.
+func Best(t Track, cands []Candidate) (Candidate, bool) {
+	for _, c := range cands[:min(len(cands), considered)] {
+		if c.URL != "" && Same(t, c.Title, c.Artists) {
+			return c, true
+		}
+	}
+	return Candidate{}, false
+}
+
+// Same reports whether a result titled title by credited is the track t:
+// same title once folded and stripped of tails, the same version words, and
+// the track's main artist among the result's or the result's main artist
+// among the track's.
+func Same(t Track, title string, credited []string) bool {
+	want := fold(baseTitle(t.Title))
+	credits := folded(artists(t.Artist))
+	if want == "" || len(credits) == 0 {
+		return false
+	}
+	if fold(baseTitle(title)) != want || version(title) != version(t.Title) {
+		return false
+	}
+	var theirs []string
+	for _, a := range credited {
+		theirs = append(theirs, folded(artists(a))...)
+	}
+	return len(theirs) > 0 && (slices.Contains(theirs, credits[0]) || slices.Contains(credits, theirs[0]))
 }
 
 // versionWords mark a recording other than the original.

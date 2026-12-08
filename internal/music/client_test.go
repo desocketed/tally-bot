@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -61,6 +62,10 @@ func TestYouTubeSpotify(t *testing.T) {
 				t.Errorf("search body %+v (%v)", body, err)
 			}
 			w.Write(search)
+		case r.URL.Path == "/itunes.apple.com/search" && r.URL.Query().Get("entity") == "song":
+			w.Write(fixture(t, "itunes_search.json"))
+		case r.URL.Path == "/api.deezer.com/search" && r.URL.Query().Get("q") == `artist:"Rick Astley" track:"Never Gonna Give You Up"`:
+			w.Write(fixture(t, "deezer_search.json"))
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL)
 			http.NotFound(w, r)
@@ -73,8 +78,47 @@ func TestYouTubeSpotify(t *testing.T) {
 			t.Fatalf("got %+v %v %v", v, ok, err)
 		}
 	}
-	if n := calls.Load(); n != 2 {
-		t.Errorf("%d requests, want 2 (one lookup, then the cache)", n)
+	// Rebuilt from its key, the link hits the same cache entry.
+	r, err := c.Resolve(context.Background(), "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[Service]string{
+		Spotify:      "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8",
+		YouTubeMusic: "https://music.youtube.com/watch?v=lYBUbBu4W08",
+		Apple:        "https://music.apple.com/us/album/never-gonna-give-you-up/1559885420?i=1559885421",
+		Deezer:       "https://www.deezer.com/track/3786363472",
+	}
+	if r.Key != "sp:4PTG3Z6ehGkBFwjybzWkR8" || r.From != Spotify || !maps.Equal(r.Links, want) {
+		t.Errorf("got %+v", r)
+	}
+	if n := calls.Load(); n != 4 {
+		t.Errorf("%d requests, want 4 (one lookup, then the cache)", n)
+	}
+}
+
+func TestResolveCatalogFailureDropsOnlyThatService(t *testing.T) {
+	c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/open.spotify.com/"):
+			w.Write(fixture(t, "spotify_meta.html"))
+		case strings.HasPrefix(r.URL.Path, "/music.youtube.com/"):
+			w.Write(fixture(t, "ytm_search.json"))
+		case strings.HasPrefix(r.URL.Path, "/itunes.apple.com/"):
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.Write([]byte(`{"data":[]}`))
+		}
+	})
+	r, err := c.Resolve(context.Background(), "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8")
+	if err != nil || !r.Found {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if _, ok := r.Links[Apple]; ok {
+		t.Error("apple failed, yet linked")
+	}
+	if _, ok := r.Links[Deezer]; ok {
+		t.Error("deezer had no results, yet linked")
 	}
 }
 

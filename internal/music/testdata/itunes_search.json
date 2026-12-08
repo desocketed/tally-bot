@@ -1,0 +1,13 @@
+{
+ "resultCount": 4,
+ "results": [
+  {"wrapperType": "track", "kind": "song", "artistName": "Rick Astley", "trackName": "Never Gonna Give You Up (Cake Mix)",
+   "trackViewUrl": "https://music.apple.com/us/album/never-gonna-give-you-up-cake-mix/1612648318?i=1612648434&uo=4"},
+  {"wrapperType": "track", "kind": "music-video", "artistName": "Rick Astley", "trackName": "Never Gonna Give You Up",
+   "trackViewUrl": "https://music.apple.com/us/music-video/never-gonna-give-you-up/1445801958?uo=4"},
+  {"wrapperType": "track", "kind": "song", "artistName": "Rick Astley", "trackName": "Never Gonna Give You Up",
+   "trackViewUrl": "https://music.apple.com/us/album/never-gonna-give-you-up/1559885420?i=1559885421&uo=4"},
+  {"wrapperType": "track", "kind": "song", "artistName": "Rick Astley", "trackName": "Never Gonna Give You Up (2022 Remaster)",
+   "trackViewUrl": "https://music.apple.com/us/album/never-gonna-give-you-up-2022-remaster/1624945511?i=1624945512&uo=4"}
+ ]
+}

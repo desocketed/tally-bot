@@ -6,11 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	neturl "net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"ping-groups/internal/logging"
 )
 
 const (
@@ -48,9 +52,20 @@ type Video struct {
 // opens for everyone, with or without YouTube Music.
 func WatchURL(videoID string) string { return "https://www.youtube.com/watch?v=" + videoID }
 
+// Result is everything found for one track.
+type Result struct {
+	Key     string  // the track key, see Key
+	From    Service // the posted link's service
+	Track   Track   // as the posted link's service names it
+	YouTube Video   // valid when Found
+	Found   bool    // a confident YouTube match
+	// Links holds the posted link under From and every confident match of
+	// the keyless services (YouTube Music, Apple Music, Deezer).
+	Links map[Service]string
+}
+
 type entry struct {
-	v   Video
-	ok  bool
+	r   Result
 	exp time.Time
 }
 
@@ -76,22 +91,36 @@ func NewClient() *Client {
 		turn:    make(chan struct{}, 1), cache: map[string]entry{}}
 }
 
-// YouTube returns the official YouTube video for link: it reads the track's
-// title and artist from the link's service, searches YouTube Music's songs
-// and keeps the result only if Match is sure. ok is false otherwise. It
-// waits its turn until ctx ends.
+// YouTube returns the official YouTube video for link, see Resolve.
 func (c *Client) YouTube(ctx context.Context, link string) (v Video, ok bool, err error) {
-	if e, hit := c.cached(link); hit {
-		return e.v, e.ok, nil
+	r, err := c.Resolve(ctx, link)
+	return r.YouTube, r.Found, err
+}
+
+// Resolve looks link's track up: it reads the title and artist from the
+// link's service and searches YouTube Music's songs, keeping the result only
+// if Match is sure. With a YouTube match it also searches the iTunes and
+// Deezer catalogs, keeping what Best is sure of; a failure there only drops
+// that service. Results are cached by track key, so a link rebuilt from its
+// key hits the cache. It waits its turn until ctx ends.
+func (c *Client) Resolve(ctx context.Context, link string) (Result, error) {
+	key := Key(link)
+	if key == "" {
+		key = link
+	} else if canon, _, ok := FromKey(key); ok {
+		link = canon
+	}
+	if e, hit := c.cached(key); hit {
+		return e.r, nil
 	}
 	select {
 	case c.turn <- struct{}{}:
 	case <-ctx.Done():
-		return Video{}, false, ctx.Err()
+		return Result{}, ctx.Err()
 	}
 	defer func() { <-c.turn }()
-	if e, hit := c.cached(link); hit { // answered while queued
-		return e.v, e.ok, nil
+	if e, hit := c.cached(key); hit { // answered while queued
+		return e.r, nil
 	}
 	c.mu.Lock()
 	wait := time.Until(c.next)
@@ -102,54 +131,87 @@ func (c *Client) YouTube(ctx context.Context, link string) (v Video, ok bool, er
 		select {
 		case <-t.C:
 		case <-ctx.Done():
-			return Video{}, false, ctx.Err()
+			return Result{}, ctx.Err()
 		}
 	}
-	v, ok, pause, err := c.lookup(ctx, link)
+	r, pause, err := c.lookup(ctx, link)
+	r.Key = key
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.next = time.Now().Add(max(pause, c.Spacing))
 	if err != nil {
-		return Video{}, false, err
+		return Result{}, err
 	}
 	ttl := TTL
-	if !ok {
+	if !r.Found {
 		ttl = MissTTL
 	}
-	c.store(link, entry{v: v, ok: ok, exp: time.Now().Add(ttl)})
-	return v, ok, nil
+	c.store(key, entry{r: r, exp: time.Now().Add(ttl)})
+	return r, nil
 }
 
-func (c *Client) lookup(ctx context.Context, link string) (Video, bool, time.Duration, error) {
+func (c *Client) lookup(ctx context.Context, link string) (Result, time.Duration, error) {
+	r := Result{Links: map[Service]string{}}
 	src, ok := sourceFor(link)
 	if !ok {
-		return Video{}, false, 0, nil
+		return r, 0, nil
+	}
+	if _, s, ok := FromKey(Key(link)); ok {
+		r.From = s
+		r.Links[s] = link
 	}
 	body, found, pause, err := c.do(ctx, http.MethodGet, src.url, nil)
 	if err != nil || !found {
-		return Video{}, false, pause, err
+		return r, pause, err
 	}
 	t, err := src.parse(body)
 	if errors.Is(err, ErrNoTrack) {
-		return Video{}, false, 0, nil
+		return r, 0, nil
 	}
 	if err != nil {
-		return Video{}, false, 0, err
+		return r, 0, err
 	}
-	query := artists(t.Artist)[0] + " " + baseTitle(t.Title)
-	body, found, pause, err = c.do(ctx, http.MethodPost, searchURL, searchBody(query))
+	r.Track = t
+	body, found, pause, err = c.do(ctx, http.MethodPost, searchURL, searchBody(searchQuery(t)))
 	if err != nil || !found {
-		return Video{}, false, pause, err
+		return r, pause, err
 	}
 	songs, err := ParseSearch(body)
 	if err != nil {
-		return Video{}, false, 0, err
+		return r, 0, err
 	}
 	s, ok := Match(t, songs)
 	if !ok {
-		return Video{}, false, 0, nil
+		return r, 0, nil
 	}
-	return Video{URL: WatchURL(s.VideoID), Title: s.Title, Artists: s.Artists}, true, 0, nil
+	r.YouTube, r.Found = Video{URL: WatchURL(s.VideoID), Title: s.Title, Artists: s.Artists}, true
+	r.Links[YouTubeMusic] = YouTubeMusicURL(s.VideoID)
+	for _, cat := range []struct {
+		s     Service
+		url   string
+		parse func([]byte) ([]Candidate, error)
+	}{{Apple, ITunesSearchURL(t), ParseITunesSearch}, {Deezer, DeezerSearchURL(t), ParseDeezerSearch}} {
+		if _, own := r.Links[cat.s]; own {
+			continue
+		}
+		body, found, p, err := c.do(ctx, http.MethodGet, cat.url, nil)
+		pause = max(pause, p)
+		if err != nil || !found {
+			if err != nil {
+				slog.Warn("music: catalog search", "service", cat.s, logging.KeyErr, err)
+			}
+			continue
+		}
+		cands, err := cat.parse(body)
+		if err != nil {
+			slog.Warn("music: catalog answer", "service", cat.s, logging.KeyErr, err)
+			continue
+		}
+		if best, ok := Best(t, cands); ok {
+			r.Links[cat.s] = best.URL
+		}
+	}
+	return r, pause, nil
 }
 
 func (c *Client) cached(link string) (entry, bool) {
@@ -186,12 +248,24 @@ func (c *Client) do(ctx context.Context, method, url string, body []byte) (b []b
 	if err != nil {
 		return nil, false, 0, err
 	}
-	req.Header.Set("User-Agent", UserAgent)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.HTTP.Do(req)
+	return send(c.HTTP, req)
+}
+
+// send sends req with the bot's User-Agent. found is false for a 404 or 400
+// (the service does not know it); pause is how long a 429 asked to be left
+// alone. Errors name the method, host and status only.
+func send(hc *http.Client, req *http.Request) (b []byte, found bool, pause time.Duration, err error) {
+	method, url := req.Method, req.URL.String()
+	req.Header.Set("User-Agent", UserAgent)
+	resp, err := hc.Do(req)
 	if err != nil {
+		var ue *neturl.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // drop the URL, which may hold a query
+		}
 		return nil, false, 0, err
 	}
 	defer resp.Body.Close()
