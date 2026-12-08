@@ -31,7 +31,7 @@ const (
 
 // UserAgent names the bot on every request. Spotify serves its meta tags to
 // it like to any link previewer.
-const UserAgent = "ping-groups/1.0 (+https://github.com/desocketed/ping-groups)"
+const UserAgent = "ping-groups/1.0"
 
 // ErrRateLimited is a 429; the client then pauses.
 var ErrRateLimited = errors.New("music: rate limited")
