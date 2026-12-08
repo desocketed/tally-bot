@@ -74,7 +74,9 @@ Messages in Threads there, and public threads need nothing else.
 With `PING_GROUPS_HOOK_TO` set, mentions of the bot and replies to it are
 forwarded (ids only) to that target, but only from the `hook_channels` (or
 `PING_GROUPS_HOOK_CHANNELS=id1,id2`). With `hook_channels` empty the hook stays
-off; `allowed_channels` does not affect it.
+off; `allowed_channels` does not affect it. Each goes out as a
+`discord-mention` alarm; music service requests (below) go to the same target
+as `music-request` alarms.
 
 ## Music links (optional, off by default)
 

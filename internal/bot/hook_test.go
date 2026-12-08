@@ -12,7 +12,7 @@ import (
 func TestHookEventGate(t *testing.T) {
 	const self = 99
 	mention := discord.Message{ID: 1, Author: discord.User{ID: 5}, Mentions: []discord.User{{ID: self}}}
-	send := func(hook.Event) error { return nil }
+	send := func(hook.Alarm) error { return nil }
 
 	b := newBot(t, &fakeAPI{})
 	if _, ok := b.hookEvent(allowed, mention, self); ok {
@@ -44,7 +44,7 @@ func TestThreadUnderListedChannel(t *testing.T) {
 	const self, listedThread, otherThread = 99, 20, 21
 	mention := discord.Message{ID: 1, Author: discord.User{ID: 5}, Mentions: []discord.User{{ID: self}}}
 	b, _ := musicBot(t)
-	b.EnableHook(func(hook.Event) error { return nil }, allowed)
+	b.EnableHook(func(hook.Alarm) error { return nil }, allowed)
 	b.SetParents(func(c snowflake.ID) (snowflake.ID, bool) {
 		switch c {
 		case listedThread:

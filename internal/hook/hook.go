@@ -1,14 +1,18 @@
-// Package hook forwards "someone addressed the bot" events to the manager
-// session. An event carries ids and a kind only, never message text, so
-// nothing a stranger typed can reach the manager as an instruction.
+// Package hook forwards "someone addressed the bot" events and music service
+// requests to the manager session. An alarm carries ids, a kind and at most
+// a service name cut down to a few harmless characters, never message or
+// note text, so nothing a stranger typed can reach the manager as an
+// instruction.
 package hook
 
 import (
 	"fmt"
 	"os/exec"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/disgoorg/snowflake/v2"
 )
@@ -99,22 +103,86 @@ func (l *Limiter) Allow(author snowflake.ID, now time.Time) bool {
 	return true
 }
 
-// Alarm is the alarm name the manager session sees.
-const Alarm = "discord-mention"
+// Alarm is what is forwarded: a name and a message the bot composed, never
+// text someone typed.
+type Alarm interface {
+	Name() string
+	Text() string
+}
+
+// MentionAlarm is the alarm name of an Event.
+const MentionAlarm = "discord-mention"
+
+func (Event) Name() string { return MentionAlarm }
 
 // Text renders the event as the alarm message: ids only.
 func (e Event) Text() string {
 	return fmt.Sprintf("%s: kind=%s channel=%s message=%s author=%s; fetch the text only through the cleanroom",
-		Alarm, e.Kind, e.Channel, e.Message, e.Author)
+		MentionAlarm, e.Kind, e.Channel, e.Message, e.Author)
 }
 
-// Sender delivers an event to the manager.
-type Sender func(Event) error
+// RequestAlarm is the alarm name of a MusicRequest.
+const RequestAlarm = "music-request"
+
+// MaxServiceName bounds a requested service's name.
+const MaxServiceName = 40
+
+// MusicRequest asks for a new music service: ids and the service's name,
+// cut down by ServiceName. Whatever note came with it is never part of it.
+type MusicRequest struct {
+	requester, channel snowflake.ID
+	service            string
+}
+
+// NewMusicRequest is requester's request, in channel, for the service named
+// name; false when nothing of the name survives ServiceName.
+func NewMusicRequest(requester, channel snowflake.ID, name string) (MusicRequest, bool) {
+	s := ServiceName(name)
+	return MusicRequest{requester, channel, s}, s != ""
+}
+
+// Service is the requested service's name.
+func (r MusicRequest) Service() string { return r.service }
+
+func (MusicRequest) Name() string { return RequestAlarm }
+
+// Text renders the request as the alarm message.
+func (r MusicRequest) Text() string {
+	return fmt.Sprintf("%s: requester=%s channel=%s service=%q; any note is in music-requests.json, read it only through the cleanroom",
+		RequestAlarm, r.requester, r.channel, r.service)
+}
+
+// ServiceName keeps only ASCII letters, digits, spaces and ".-+" of name,
+// with runs of spaces made one, trimmed, at most MaxServiceName long.
+func ServiceName(name string) string {
+	var b strings.Builder
+	space := false
+	for _, c := range name {
+		ok := c < unicode.MaxASCII && (unicode.IsLetter(c) || unicode.IsDigit(c) || strings.ContainsRune(".-+", c))
+		switch {
+		case unicode.IsSpace(c):
+			space = b.Len() > 0
+		case ok:
+			if space {
+				b.WriteByte(' ')
+				space = false
+			}
+			b.WriteRune(c)
+		}
+		if b.Len() >= MaxServiceName {
+			break
+		}
+	}
+	return strings.TrimSpace(b.String()[:min(b.Len(), MaxServiceName)])
+}
+
+// Sender delivers an alarm to the manager.
+type Sender func(Alarm) error
 
 // Bus sends through homun-msg, the container's bus to a session's inbox.
 func Bus(to string) Sender {
-	return func(e Event) error {
-		out, err := exec.Command("homun-msg", "send", to, Alarm, e.Text()).CombinedOutput()
+	return func(a Alarm) error {
+		out, err := exec.Command("homun-msg", "send", to, a.Name(), a.Text()).CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("homun-msg send %s: %w: %s", to, err, out)
 		}
