@@ -14,6 +14,7 @@ import (
 
 	"ping-groups/internal/logging"
 	"ping-groups/internal/music"
+	"ping-groups/internal/rules"
 )
 
 // Resolver looks a music link's track up on every keyless service.
@@ -67,7 +68,7 @@ func (b *Bot) EnableMusic(m Music, channels ...snowflake.ID) {
 
 // inBeta reports whether channel gets the v2 reply and interactions.
 func (b *Bot) inBeta(channel snowflake.ID) bool {
-	return b.music != nil && b.listed(b.music.beta, channel)
+	return b.music != nil && b.modeIn(rules.Music, channel) == rules.Beta
 }
 
 // first reports whether message is new, and remembers it.
@@ -90,7 +91,7 @@ func (m *musicLinks) first(message snowflake.ID, now time.Time) bool {
 // music channel list that lacks the channel, a bot author, a repeat. YouTube
 // links count in beta channels only.
 func (b *Bot) musicLinks(channel snowflake.ID, m discord.Message) []string {
-	if b.music == nil || !b.listed(b.music.only, channel) || m.Author.Bot {
+	if b.music == nil || !b.modeIn(rules.Music, channel).On() || m.Author.Bot {
 		return nil
 	}
 	find := music.Find

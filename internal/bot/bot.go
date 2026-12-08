@@ -22,6 +22,7 @@ import (
 	"ping-groups/internal/hook"
 	"ping-groups/internal/logging"
 	"ping-groups/internal/recover"
+	"ping-groups/internal/rules"
 	"ping-groups/internal/scheduler"
 	"ping-groups/internal/store"
 	"ping-groups/internal/suggest"
@@ -78,6 +79,9 @@ type Bot struct {
 	music *musicLinks // nil: music links are ignored
 
 	parent ParentOf // nil: threads count only by their own id
+
+	rules  *rules.Rules // nil: the Restrict and Enable lists decide
+	locate Locate
 }
 
 func New(api API, st *store.Store, clock scheduler.Clock) *Bot {
@@ -195,7 +199,7 @@ func (b *Bot) Restrict(ids ...snowflake.ID) { b.only = ids }
 
 // Allowed reports whether the bot may act in channel.
 func (b *Bot) Allowed(channel snowflake.ID) bool {
-	return len(b.only) == 0 || slices.Contains(b.only, channel)
+	return b.modeIn(rules.PingGroups, channel).On()
 }
 
 // gate lets an interaction in the allowed channels through; anywhere else it
@@ -228,7 +232,7 @@ func (b *Bot) OnMessage(e *events.GuildMessageCreate) {
 			go b.replyMusicV1(e.ChannelID, m, links)
 		}
 	}
-	if b.buf == nil || m.Content == "" || !b.Allowed(e.ChannelID) {
+	if b.buf == nil || m.Content == "" || !b.modeIn(rules.Suggestions, e.ChannelID).On() {
 		return
 	}
 	b.buf.Add(e.ChannelID, toMessage(m))
@@ -247,7 +251,7 @@ func (b *Bot) EnableHook(send hook.Sender, channels ...snowflake.ID) {
 // hookEvent classifies m, posted in channel, for the hook: nothing while the
 // hook is off or outside its channels, or when m does not address self.
 func (b *Bot) hookEvent(channel snowflake.ID, m discord.Message, self snowflake.ID) (hook.Event, bool) {
-	if b.hook == nil || !b.listed(b.hookOnly, channel) {
+	if b.hook == nil || !b.modeIn(rules.Hook, channel).On() {
 		return hook.Event{}, false
 	}
 	hm := hook.Message{Channel: channel, ID: m.ID, Author: m.Author.ID, AuthorIsBot: m.Author.Bot}
@@ -280,7 +284,7 @@ func toMessage(m discord.Message) suggest.Message {
 // prefill asks for a suggestion within SuggestBudget and returns nil on any
 // failure, so the caller opens the plain modal.
 func (b *Bot) prefill(channel snowflake.ID) *command.Prefill {
-	if b.sg == nil {
+	if b.sg == nil || !b.modeIn(rules.Suggestions, channel).On() {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), SuggestBudget)

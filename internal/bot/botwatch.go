@@ -9,6 +9,7 @@ import (
 
 	"ping-groups/internal/hook"
 	"ping-groups/internal/logging"
+	"ping-groups/internal/rules"
 )
 
 // botConversation records m, posted in channel, and returns the conversation
@@ -16,7 +17,7 @@ import (
 // included), for humans, and for the bot's own messages, which only start its
 // quiet time.
 func (b *Bot) botConversation(channel snowflake.ID, m discord.Message, self snowflake.ID) (hook.BotConversation, bool) {
-	if b.hook == nil || !b.listed(b.hookOnly, channel) {
+	if b.hook == nil || !b.modeIn(rules.Hook, channel).On() {
 		return hook.BotConversation{}, false
 	}
 	now := b.clock.Now()
