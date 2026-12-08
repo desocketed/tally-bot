@@ -146,27 +146,40 @@ func keepPresence(ctx context.Context, client *bot.Client, file, denyFile string
 		}
 	}
 	var last string
+	tr := &presence.Tracker{Log: slog.Default()}
 	tick := time.NewTicker(presence.Every)
 	defer tick.Stop()
 	for {
-		text := presence.Default(time.Now(), loc)
+		now := time.Now()
+		c := presence.Choice{Text: presence.Default(now, loc), Source: presence.FromRotation}
 		if denyOK {
 			var err error
-			if text, err = presence.Choose(file, deny, time.Now(), loc); err != nil {
-				slog.Warn("presence: text file refused", logging.KeyErr, err)
-			}
+			c, err = presence.Choose(file, deny, now, loc)
+			tr.Observe(c, err, now)
 		}
-		if text != last {
-			if err := client.SetPresence(ctx, gateway.WithCustomActivity(text)); err != nil {
+		if c.Text != last {
+			if err := client.SetPresence(ctx, gateway.WithCustomActivity(c.Text)); err != nil {
 				slog.Warn("presence: not set", logging.KeyErr, err)
 			} else {
-				last = text
+				last = c.Text
+				tr.Applied(c)
 			}
+		}
+		// Also wake right when a file's until passes.
+		var expiry <-chan time.Time
+		var timer *time.Timer
+		if !c.Until.IsZero() {
+			timer = time.NewTimer(time.Until(c.Until))
+			expiry = timer.C
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-expiry:
+		}
+		if timer != nil {
+			timer.Stop()
 		}
 	}
 }

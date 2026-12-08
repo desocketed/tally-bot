@@ -2,9 +2,11 @@ package presence
 
 import (
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,14 +29,18 @@ func TestParse(t *testing.T) {
 		{`{"text":""}`, "", ErrText},
 		{`{"text":"` + strings.Repeat("x", MaxLen+1) + `"}`, "", ErrText},
 		{`{"text":"Top SeCrEt"}`, "", ErrDenied},
+		{`{"text":"Busy","until":"soon"}`, "", ErrUntil},
+		{`{"text":"Busy","until":1.5}`, "", ErrUntil},
+		{`{"text":"Busy","until":1}`, "", ErrUntil},
+		{`{"text":"Busy","until":4102444800}`, "Busy", nil},
 	}
 	for _, c := range cases {
-		got, err := Parse([]byte(c.in), deny)
+		got, _, err := Parse([]byte(c.in), deny, at(12))
 		if got != c.want || !errors.Is(err, c.err) {
 			t.Errorf("%s: got %q %v", c.in, got, err)
 		}
 	}
-	if _, err := Parse([]byte(`nope`), deny); err == nil {
+	if _, _, err := Parse([]byte(`nope`), deny, at(12)); err == nil {
 		t.Error("bad json accepted")
 	}
 }
@@ -64,18 +70,61 @@ func TestChoose(t *testing.T) {
 	now := at(12)
 
 	got, err := Choose(p, nil, now, ny)
-	if err != nil || got != Default(now, ny) {
-		t.Fatalf("missing file: %q %v", got, err)
+	if err != nil || got.Text != Default(now, ny) || got.Source != FromRotation {
+		t.Fatalf("missing file: %+v %v", got, err)
 	}
 	if err := os.WriteFile(p, []byte(`{"text":"Busy bees"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Choose(p, nil, now, ny); err != nil || got != "Busy bees" {
-		t.Fatalf("valid file: %q %v", got, err)
+	if got, err := Choose(p, nil, now, ny); err != nil || got.Text != "Busy bees" || got.Source != FromFile {
+		t.Fatalf("valid file: %+v %v", got, err)
 	}
 	got, err = Choose(p, Deny{"bees"}, now, ny)
-	if !errors.Is(err, ErrDenied) || got != Default(now, ny) {
-		t.Fatalf("denied file: %q %v", got, err)
+	if !errors.Is(err, ErrDenied) || got.Text != Default(now, ny) {
+		t.Fatalf("denied file: %+v %v", got, err)
+	}
+}
+
+func TestChooseUntil(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "presence.json")
+	now := at(12)
+	until := now.Add(10 * time.Minute)
+	body := `{"text":"Busy bees","until":` + strconv.FormatInt(until.Unix(), 10) + `}`
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Choose(p, nil, now, ny)
+	if err != nil || got.Text != "Busy bees" || !got.Until.Equal(until) {
+		t.Fatalf("before expiry: %+v %v", got, err)
+	}
+	got, err = Choose(p, nil, until, ny)
+	if !errors.Is(err, ErrUntil) || got.Source != FromRotation || got.Text != Default(until, ny) {
+		t.Fatalf("at expiry: %+v %v", got, err)
+	}
+}
+
+func TestTrackerLogs(t *testing.T) {
+	var buf strings.Builder
+	tr := &Tracker{Log: slog.New(slog.NewTextHandler(&buf, nil))}
+	now := at(12)
+	until := now.Add(time.Minute)
+
+	tr.Observe(Choice{Text: "Busy", Source: FromFile, Until: until}, nil, now)
+	tr.Applied(Choice{Text: "Busy", Source: FromFile})
+	if out := buf.String(); !strings.Contains(out, "presence set") || !strings.Contains(out, "source=file") || strings.Contains(out, "WARN") {
+		t.Fatalf("set: %q", out)
+	}
+
+	buf.Reset()
+	tr.Observe(Choice{Source: FromRotation}, ErrUntil, until)
+	if out := buf.String(); !strings.Contains(out, "level=INFO") || !strings.Contains(out, "expired") {
+		t.Fatalf("expiry: %q", out)
+	}
+
+	buf.Reset()
+	tr.Observe(Choice{Source: FromRotation}, ErrUntil, until.Add(time.Minute))
+	if out := buf.String(); !strings.Contains(out, "level=WARN") || strings.Contains(out, "expired") {
+		t.Fatalf("invalid until: %q", out)
 	}
 }
 
