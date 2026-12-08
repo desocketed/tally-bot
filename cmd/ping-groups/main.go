@@ -27,6 +27,7 @@ import (
 	"ping-groups/internal/session"
 	"ping-groups/internal/store"
 	"ping-groups/internal/suggest"
+	"ping-groups/internal/watchdog"
 
 	pg "ping-groups/internal/bot"
 	"ping-groups/internal/hook"
@@ -58,7 +59,11 @@ func run(path string) error {
 	if cfg.Suggest.Enabled {
 		intents |= gateway.IntentMessageContent
 	}
-	gwOpts := []gateway.ConfigOpt{gateway.WithIntents(intents)}
+	gwOpts := []gateway.ConfigOpt{gateway.WithIntents(intents),
+		// disgo calls this when it gives up reopening; the watchdog takes over.
+		gateway.WithCloseHandler(func(_ gateway.Gateway, err error, reconnect bool) {
+			slog.Warn("gateway closed by disgo, watchdog will reopen it", logging.KeyErr, err, "reconnect", reconnect)
+		})}
 	sessionPath := session.Path(filepath.Dir(cfg.DataPath))
 	if s, ok := session.Take(sessionPath, time.Now()); ok {
 		slog.Info("resuming saved gateway session")
@@ -66,7 +71,10 @@ func run(path string) error {
 			gateway.WithSequence(s.Sequence), gateway.WithResumeURL(s.ResumeURL))
 	}
 	var b *pg.Bot
+	wd := watchdog.New(watchdog.RealClock{}, slog.Default())
 	client, err := disgo.New(cfg.Token,
+		// Any gateway event, heartbeat ACKs included, shows the gateway is alive.
+		bot.WithEventListenerFunc(func(bot.Event) { wd.Touch() }),
 		bot.WithGatewayConfigOpts(gwOpts...),
 		bot.WithEventListenerFunc(func(e *events.GuildMessageCreate) { b.OnMessage(e) }),
 		bot.WithEventListenerFunc(func(e *events.ApplicationCommandInteractionCreate) { b.OnCommand(e) }),
@@ -109,6 +117,8 @@ func run(path string) error {
 		return err
 	}
 	slog.Info("running")
+	wd.Touch()
+	go wd.Run(ctx, client.Gateway)
 	go keepPresence(ctx, client, cfg.PresenceFile, cfg.DenyFile)
 	tick := time.NewTicker(sweepEvery)
 	defer tick.Stop()
