@@ -1,0 +1,32 @@
+{
+  "entityUniqueId": "DEEZER_SONG::781592622",
+  "userCountry": "US",
+  "entitiesByUniqueId": {
+    "DEEZER_SONG::781592622": {
+      "id": "781592622",
+      "type": "song",
+      "title": "Some Deep Cut (2011 Remaster)",
+      "artistName": "Small Band & Guest",
+      "apiProvider": "deezer",
+      "platforms": ["deezer"]
+    },
+    "YOUTUBE_VIDEO::abcdefghijk": {
+      "id": "abcdefghijk",
+      "type": "song",
+      "title": "Small Band - Some Deep Cut (lyrics) [HQ]",
+      "artistName": "xX LyricVault Xx",
+      "apiProvider": "youtube",
+      "platforms": ["youtube"]
+    }
+  },
+  "linksByPlatform": {
+    "deezer": {
+      "url": "https://www.deezer.com/track/781592622",
+      "entityUniqueId": "DEEZER_SONG::781592622"
+    },
+    "youtube": {
+      "url": "https://www.youtube.com/watch?v=abcdefghijk",
+      "entityUniqueId": "YOUTUBE_VIDEO::abcdefghijk"
+    }
+  }
+}
