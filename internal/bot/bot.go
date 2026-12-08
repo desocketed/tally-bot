@@ -73,6 +73,7 @@ type Bot struct {
 	hook     hook.Sender // nil: nobody is told when the bot is addressed
 	hookOnly []snowflake.ID
 	limiter  *hook.Limiter
+	botWatch *hook.BotWatch
 
 	music *musicLinks // nil: music links are ignored
 
@@ -219,6 +220,7 @@ func (b *Bot) EnableSuggest(s Suggester, buf *suggest.Buffer, n int) {
 func (b *Bot) OnMessage(e *events.GuildMessageCreate) {
 	m := e.Message
 	b.forward(e)
+	b.watchBots(e)
 	if links := b.musicLinks(e.ChannelID, m); len(links) > 0 {
 		if b.inBeta(e.ChannelID) {
 			go b.replyMusic(e.ChannelID, m, links)
@@ -239,7 +241,7 @@ func (b *Bot) EnableHook(send hook.Sender, channels ...snowflake.ID) {
 		b.hook = nil
 		return
 	}
-	b.hook, b.hookOnly, b.limiter = send, channels, hook.NewLimiter()
+	b.hook, b.hookOnly, b.limiter, b.botWatch = send, channels, hook.NewLimiter(), hook.NewBotWatch()
 }
 
 // hookEvent classifies m, posted in channel, for the hook: nothing while the

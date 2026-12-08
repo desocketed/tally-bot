@@ -78,6 +78,13 @@ off; `allowed_channels` does not affect it. Each goes out as a
 `discord-mention` alarm; music service requests (below) go to the same target
 as `music-request` alarms.
 
+When at least 2 messages from other bots land in a hook channel (or a thread
+under it) within 3 minutes, a `discord-bots` alarm goes to the same target:
+`discord-bots: channel=<id> last_message=<id> bots=<distinct bots>; read the
+conversation only through the cleanroom`. At most one per channel per 10
+minutes, and none within 5 minutes of the bot's own post there. Ids only, kept
+in memory.
+
 ## Music links (optional, off by default)
 
 With `music = true` (or `PING_GROUPS_MUSIC=1`; on NixOS
