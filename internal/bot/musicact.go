@@ -59,10 +59,11 @@ func (b *Bot) onMusicComponent(e *events.ComponentInteractionCreate) {
 	if !b.musicHere(e.Channel().ID(), reply) {
 		return
 	}
-	a, key, err := ParseMusicID(e.Data.CustomID())
+	ref, err := ParseMusicID(e.Data.CustomID())
 	if err != nil {
 		return
 	}
+	a, s, key := ref.Action, ref.Service, ref.Key
 	user, perms := e.User().ID, memberPerms(e.Member())
 	m := b.music
 	switch a {
@@ -101,36 +102,40 @@ func (b *Bot) onMusicComponent(e *events.ComponentInteractionCreate) {
 			b.later(e, func(ctx context.Context) answer { return b.mine(ctx, user, perms, key) })
 		}
 	case MusicSetup:
-		c, has := m.spotifyKey()
-		text, comps := keyPrompt(key, c, has, user, perms)
+		c, has := m.key(s)
+		text, comps := keyPrompt(s, key, c, has, user, perms)
 		err = e.CreateMessage(answer{text, comps}.create())
 	case MusicAddKey:
-		err = e.Modal(keyForm(key))
+		err = e.Modal(keyForm(s, key))
 	case MusicRmKey:
-		err = e.UpdateMessage(b.removeSpotifyKey(user, perms).update())
+		err = e.UpdateMessage(b.removeKey(user, perms, s).update())
 	}
 	if err != nil {
 		slog.Warn("music: answer component", "action", a, logging.KeyErr, err)
 	}
 }
 
-// onMusicModal handles the Spotify key modal.
+// onMusicModal handles the key modals.
 func (b *Bot) onMusicModal(e *events.ModalSubmitInteractionCreate) {
 	reply := func(m discord.MessageCreate) error { return e.CreateMessage(m) }
 	if !b.musicHere(e.Channel().ID(), reply) {
 		return
 	}
-	a, key, err := ParseMusicID(e.Data.CustomID)
-	if err != nil || a != MusicKeyForm {
+	ref, err := ParseMusicID(e.Data.CustomID)
+	if err != nil || ref.Action != MusicKeyForm {
 		return
 	}
 	user := e.User().ID
-	k := music.SpotifyKey{ClientID: e.Data.Text(inClientID), Secret: e.Data.Text(inClientSecret)}
+	d, _ := music.Lookup(ref.Service)
+	k := music.Secret{}
+	for _, f := range d.Key.Fields {
+		k[f.ID] = e.Data.Text(f.ID)
+	}
 	if err := e.DeferCreateMessage(true); err != nil {
 		slog.Warn("music: defer key answer", logging.KeyErr, err)
 		return
 	}
-	b.later(e, func(ctx context.Context) answer { return b.saveSpotifyKey(ctx, user, k, key) })
+	b.later(e, func(ctx context.Context) answer { return b.saveKey(ctx, user, ref.Service, k, ref.Key) })
 }
 
 // interaction is what later needs of an interaction event.
@@ -174,60 +179,70 @@ func (b *Bot) mine(ctx context.Context, user snowflake.ID, perms discord.Permiss
 	case linkFound:
 		return answer{l, changeRow(key)}
 	case linkNeedKey:
-		c, has := m.spotifyKey()
-		text, comps := keyPrompt(key, c, has, user, perms)
+		c, has := m.key(s)
+		text, comps := keyPrompt(s, key, c, has, user, perms)
 		comps = append(comps, changeRow(key)...)
 		return answer{text, comps}
 	}
 	return answer{"No confident " + s.Name() + " match for this track.", changeRow(key)}
 }
 
-// saveSpotifyKey validates k with a token request, stores it and answers
-// with the track's Spotify link. The key is never logged, echoed or returned.
-func (b *Bot) saveSpotifyKey(ctx context.Context, user snowflake.ID, k music.SpotifyKey, key string) answer {
+// saveKey validates k for s with the service, stores it and answers with the
+// track's link there. The key is never logged, echoed or returned.
+func (b *Bot) saveKey(ctx context.Context, user snowflake.ID, s music.Service, k music.Secret, key string) answer {
 	m := b.music
-	k.ClientID, k.Secret = strings.TrimSpace(k.ClientID), strings.TrimSpace(k.Secret)
-	retry := []discord.LayoutComponent{discord.NewActionRow(
-		discord.NewPrimaryButton("Add key", MusicID(MusicAddKey, key)))}
-	if err := m.Spotify.Validate(ctx, k); err != nil {
-		if errors.Is(err, music.ErrBadKey) {
-			return answer{"Spotify refused that key. Check the client ID and secret and try again.", retry}
-		}
-		slog.Warn("music: check spotify key", logging.KeyErr, err)
-		return answer{"Could not reach Spotify to check the key. Try again later.", retry}
+	name, retry := s.Name(), addKeyRow(s, key)
+	d, _ := music.Lookup(s)
+	c := m.Keyed[s]
+	if d.Key == nil || c == nil {
+		return answer{text: name + " takes no key here."}
 	}
-	if err := m.Keys.SetSpotify(music.Contributed{Key: k, By: user, At: b.clock.Now()}); err != nil {
-		slog.Error("music: store spotify key", logging.KeyErr, err)
+	k, ok := d.Key.Complete(k)
+	if !ok {
+		return answer{"Every field is needed. Try again.", retry}
+	}
+	if err := c.Validate(ctx, k); err != nil {
+		if errors.Is(err, music.ErrBadKey) {
+			return answer{name + " refused that key. Check it and try again.", retry}
+		}
+		slog.Warn("music: check key", "service", s, logging.KeyErr, err)
+		return answer{"Could not reach " + name + " to check the key. Try again later.", retry}
+	}
+	if err := m.Keys.Set(s, music.Contributed{Key: k, By: user, At: b.clock.Now()}); err != nil {
+		slog.Error("music: store key", "service", s, logging.KeyErr, err)
 		return answer{"The key works, but could not be saved. Try again later.", retry}
 	}
-	m.Spotify.Forget()
-	slog.Info("music: spotify key contributed", logging.KeyUser, user)
+	c.Forget()
+	slog.Info("music: key contributed", "service", s, logging.KeyUser, user)
 	link, _, _ := music.FromKey(key)
 	r, err := m.Resolver.Resolve(ctx, link)
 	if err != nil {
-		return answer{text: "Spotify key saved. Thanks!"}
+		return answer{text: name + " key saved. Thanks!"}
 	}
-	if l, st := m.linkOn(ctx, r, music.Spotify); st == linkFound {
+	if l, st := m.linkOn(ctx, r, s); st == linkFound {
 		return answer{l, changeRow(key)}
 	}
-	return answer{text: "Spotify key saved. Thanks! No confident Spotify match for this track, though."}
+	return answer{text: name + " key saved. Thanks! No confident " + name + " match for this track, though."}
 }
 
-// removeSpotifyKey drops the Spotify key for its contributor or an admin.
-func (b *Bot) removeSpotifyKey(user snowflake.ID, perms discord.Permissions) answer {
+// removeKey drops the key of s for its contributor or an admin.
+func (b *Bot) removeKey(user snowflake.ID, perms discord.Permissions, s music.Service) answer {
 	m := b.music
-	c, has := m.spotifyKey()
+	name := s.Name()
+	c, has := m.key(s)
 	switch {
 	case !has:
-		return answer{text: "There is no Spotify key."}
+		return answer{text: "There is no " + name + " key."}
 	case !canRemoveKey(c, user, perms):
 		return answer{text: "Only the contributor or a server admin can remove the key."}
 	}
-	if err := m.Keys.RemoveSpotify(); err != nil {
-		slog.Error("music: remove spotify key", logging.KeyErr, err)
+	if err := m.Keys.Remove(s); err != nil {
+		slog.Error("music: remove key", "service", s, logging.KeyErr, err)
 		return answer{text: "Could not remove the key. Try again."}
 	}
-	m.Spotify.Forget()
-	slog.Info("music: spotify key removed", logging.KeyUser, user)
-	return answer{text: "Spotify key removed."}
+	if kc := m.Keyed[s]; kc != nil {
+		kc.Forget()
+	}
+	slog.Info("music: key removed", "service", s, logging.KeyUser, user)
+	return answer{text: name + " key removed."}
 }

@@ -119,7 +119,7 @@ func run(path string) error {
 		if err != nil {
 			return err
 		}
-		b.EnableMusic(pg.Music{Resolver: music.NewClient(), Spotify: music.NewSpotifyClient(),
+		b.EnableMusic(pg.Music{Resolver: music.NewClient(), Keyed: music.NewKeyedClients(),
 			Prefs: prefs, Keys: keys, Beta: cfg.MusicBetaIDs}, cfg.MusicIDs...)
 		slog.Info("music links on", "channels", cfg.MusicChannels, "beta_channels", cfg.MusicBetaChannels)
 	}

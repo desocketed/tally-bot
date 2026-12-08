@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,23 +33,23 @@ type fakeSpotify struct {
 	forgot   int
 }
 
-var goodKey = music.SpotifyKey{ClientID: "client-id-777", Secret: "very-secret-888"}
+var goodKey = music.Secret{"client_id": "client-id-777", "client_secret": "very-secret-888"}
 
 const spotifyLink = "https://open.spotify.com/track/found"
 
-func (f *fakeSpotify) Validate(_ context.Context, k music.SpotifyKey) error {
+func (f *fakeSpotify) Validate(_ context.Context, k music.Secret) error {
 	switch {
 	case f.down:
 		return errors.New("spotify: connection refused")
-	case k != goodKey:
+	case !maps.Equal(k, goodKey):
 		return music.ErrBadKey
 	}
 	return nil
 }
 
-func (f *fakeSpotify) Search(_ context.Context, k music.SpotifyKey, _ music.Track) (string, bool, error) {
+func (f *fakeSpotify) Search(_ context.Context, k music.Secret, _ music.Track) (string, bool, error) {
 	f.searched++
-	return spotifyLink, k == goodKey, nil
+	return spotifyLink, maps.Equal(k, goodKey), nil
 }
 
 func (f *fakeSpotify) Forget() { f.forgot++ }
@@ -94,7 +95,7 @@ func musicBotWith(t *testing.T) (*Bot, *fakeAPI, *fakeSpotify) {
 		t.Fatal(err)
 	}
 	sp := &fakeSpotify{}
-	b.EnableMusic(Music{Resolver: tracks, Spotify: sp, Prefs: prefs, Keys: keys, Beta: []snowflake.ID{allowed}}, plain)
+	b.EnableMusic(Music{Resolver: tracks, Keyed: map[music.Service]music.KeyedClient{music.Spotify: sp}, Prefs: prefs, Keys: keys, Beta: []snowflake.ID{allowed}}, plain)
 	return b, api, sp
 }
 
@@ -265,6 +266,12 @@ func TestReplyMusicNothingSure(t *testing.T) {
 	}
 }
 
+// sp is a Spotify link found with a key, for musicRows.
+func sp(link string) map[music.Service]string { return map[music.Service]string{music.Spotify: link} }
+
+// keyed is whether Spotify has a key, for musicRows.
+func keyed(has bool) map[music.Service]bool { return map[music.Service]bool{music.Spotify: has} }
+
 func TestMusicRows(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -283,7 +290,7 @@ func TestMusicRows(t *testing.T) {
 			"YouTube Music,Deezer,Spotify,🎧 Mine"},
 	}
 	for _, c := range cases {
-		order, to := buttons(t, musicRows(c.r, c.spotify, c.keyed))
+		order, to := buttons(t, musicRows(c.r, sp(c.spotify), keyed(c.keyed)))
 		if got := strings.Join(order, ","); got != c.want {
 			t.Errorf("%s: %s", c.name, got)
 		}
@@ -291,33 +298,46 @@ func TestMusicRows(t *testing.T) {
 			t.Errorf("%s: mine id %q", c.name, to["🎧 Mine"])
 		}
 	}
-	_, to := buttons(t, musicRows(tracks["dz:2"], spotifyLink, true))
+	_, to := buttons(t, musicRows(tracks["dz:2"], sp(spotifyLink), keyed(true)))
 	if to["Spotify"] != spotifyLink || to["Deezer"] != "https://www.deezer.com/track/2" {
 		t.Errorf("links %v", to)
 	}
 	// Six buttons wrap into a second row.
 	six := found("td:1", music.Tidal, "y", map[music.Service]string{music.Tidal: "t", music.YouTubeMusic: "y",
 		music.Apple: "a", music.Deezer: "d"})
-	if rows := musicRows(six, "s", true); len(rows) != 2 {
+	if rows := musicRows(six, sp("s"), keyed(true)); len(rows) != 2 {
 		t.Errorf("%d rows for six buttons", len(rows))
 	}
 }
 
 func TestMusicIDRoundTrip(t *testing.T) {
-	for _, a := range []MusicAction{MusicMine, MusicPick, MusicChange, MusicSetup, MusicAddKey, MusicKeyForm, MusicRmKey} {
-		for _, key := range []string{"sp:4PTG3Z6ehGkBFwjybzWkR8", "am:gb:1559885421", "sc:artist/track"} {
+	long := "sc:" + strings.Repeat("a", music.MaxKey-5) + "/b"
+	for _, key := range []string{"sp:4PTG3Z6ehGkBFwjybzWkR8", "am:gb:1559885421", "sc:artist/track", long} {
+		for _, a := range []MusicAction{MusicMine, MusicPick, MusicChange} {
 			id := MusicID(a, key)
+			got, err := ParseMusicID(id)
+			if err != nil || got != (MusicRef{Action: a, Key: key}) {
+				t.Errorf("%s: %+v %v", id, got, err)
+			}
+		}
+		for _, a := range []MusicAction{MusicSetup, MusicAddKey, MusicKeyForm, MusicRmKey} {
+			id := MusicKeyID(a, music.Spotify, key)
 			if len(id) > 100 {
 				t.Errorf("%s longer than Discord allows", id)
 			}
-			got, k, err := ParseMusicID(id)
-			if err != nil || got != a || k != key {
-				t.Errorf("%s: %v %q %v", id, got, k, err)
+			got, err := ParseMusicID(id)
+			if err != nil || got != (MusicRef{Action: a, Service: music.Spotify, Key: key}) {
+				t.Errorf("%s: %+v %v", id, got, err)
+			}
+			// Replies posted before keys were per service.
+			if got, err := ParseMusicID(MusicID(a, key)); err != nil || got.Service != music.Spotify {
+				t.Errorf("old %s: %+v %v", a, got, err)
 			}
 		}
 	}
-	for _, bad := range []string{"join:1", "mu:", "mu:mine:", "mu:nope:sp:a", "mu:mine:zz:1"} {
-		if _, _, err := ParseMusicID(bad); err == nil {
+	for _, bad := range []string{"join:1", "mu:", "mu:mine:", "mu:nope:sp:a", "mu:mine:zz:1",
+		"mu:mine/spotify:sp:a", "mu:setup/deezer:sp:a", "mu:addkey/nope:sp:a"} {
+		if _, err := ParseMusicID(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
 	}
@@ -344,10 +364,10 @@ func TestMine(t *testing.T) {
 	}
 	_ = b.music.Prefs.Set(user, music.Spotify)
 	a = b.mine(ctx, user, 0, "td:1")
-	if _, to := buttons(t, a.comps); a.text != "Spotify needs a developer key." || to["Add key"] != MusicID(MusicAddKey, "td:1") {
+	if _, to := buttons(t, a.comps); a.text != "Spotify needs a developer key." || to["Add key"] != MusicKeyID(MusicAddKey, music.Spotify, "td:1") {
 		t.Errorf("spotify without a key: %q %v", a.text, to)
 	}
-	if err := b.music.Keys.SetSpotify(music.Contributed{Key: goodKey, By: 6}); err != nil {
+	if err := b.music.Keys.Set(music.Spotify, music.Contributed{Key: goodKey, By: 6}); err != nil {
 		t.Fatal(err)
 	}
 	if a = b.mine(ctx, user, 0, "td:1"); a.text != spotifyLink || sp.searched != 1 {
@@ -357,15 +377,15 @@ func TestMine(t *testing.T) {
 
 func TestKeyPrompt(t *testing.T) {
 	c := music.Contributed{Key: goodKey, By: 6}
-	if _, comps := keyPrompt("td:1", c, true, 5, 0); comps != nil {
+	if _, comps := keyPrompt(music.Spotify, "td:1", c, true, 5, 0); comps != nil {
 		t.Error("remove offered to someone else")
 	}
 	for _, who := range []struct {
 		user  snowflake.ID
 		perms discord.Permissions
 	}{{6, 0}, {5, discord.PermissionAdministrator}, {5, discord.PermissionManageGuild}} {
-		text, comps := keyPrompt("td:1", c, true, who.user, who.perms)
-		if _, to := buttons(t, comps); to["Remove key"] != MusicID(MusicRmKey, "td:1") || !strings.Contains(text, "<@6>") {
+		text, comps := keyPrompt(music.Spotify, "td:1", c, true, who.user, who.perms)
+		if _, to := buttons(t, comps); to["Remove key"] != MusicKeyID(MusicRmKey, music.Spotify, "td:1") || !strings.Contains(text, "<@6>") {
 			t.Errorf("%v: %q %v", who, text, to)
 		}
 	}
@@ -398,37 +418,37 @@ func TestSpotifyKeyNeverLogged(t *testing.T) {
 	b, _, sp := musicBotWith(t)
 	ctx := context.Background()
 	var answers []string
-	bad := music.SpotifyKey{ClientID: "client-id-777", Secret: "wrong-secret-999"}
-	answers = append(answers, b.saveSpotifyKey(ctx, 5, bad, "td:1").text)
-	if _, ok := b.music.Keys.Spotify(); ok {
+	bad := music.Secret{"client_id": "client-id-777", "client_secret": "wrong-secret-999"}
+	answers = append(answers, b.saveKey(ctx, 5, music.Spotify, bad, "td:1").text)
+	if _, ok := b.music.Keys.Get(music.Spotify); ok {
 		t.Error("refused key stored")
 	}
 	sp.down = true
-	answers = append(answers, b.saveSpotifyKey(ctx, 5, goodKey, "td:1").text)
+	answers = append(answers, b.saveKey(ctx, 5, music.Spotify, goodKey, "td:1").text)
 	sp.down = false
-	padded := music.SpotifyKey{ClientID: " " + goodKey.ClientID + " ", Secret: goodKey.Secret + "\n"}
-	a := b.saveSpotifyKey(ctx, 5, padded, "td:1")
+	padded := music.Secret{"client_id": " " + goodKey["client_id"] + " ", "client_secret": goodKey["client_secret"] + "\n"}
+	a := b.saveKey(ctx, 5, music.Spotify, padded, "td:1")
 	answers = append(answers, a.text)
 	if a.text != spotifyLink {
 		t.Errorf("valid key answer %q", a.text)
 	}
-	if c, ok := b.music.Keys.Spotify(); !ok || c.Key != goodKey || c.By != 5 {
+	if c, ok := b.music.Keys.Get(music.Spotify); !ok || !maps.Equal(c.Key, goodKey) || c.By != 5 {
 		t.Error("valid key not stored with its contributor")
 	}
-	answers = append(answers, b.removeSpotifyKey(7, 0).text)
-	if _, ok := b.music.Keys.Spotify(); !ok {
+	answers = append(answers, b.removeKey(7, 0, music.Spotify).text)
+	if _, ok := b.music.Keys.Get(music.Spotify); !ok {
 		t.Error("removed by someone else")
 	}
-	answers = append(answers, b.removeSpotifyKey(5, 0).text)
-	if _, ok := b.music.Keys.Spotify(); ok {
+	answers = append(answers, b.removeKey(5, 0, music.Spotify).text)
+	if _, ok := b.music.Keys.Get(music.Spotify); ok {
 		t.Error("contributor could not remove it")
 	}
 
 	out := logs.String() + strings.Join(answers, "\n")
-	if !strings.Contains(logs.String(), "spotify key contributed") {
+	if !strings.Contains(logs.String(), "key contributed") {
 		t.Errorf("nothing logged at all? %s", logs.String())
 	}
-	for _, secret := range []string{goodKey.ClientID, goodKey.Secret, bad.Secret} {
+	for _, secret := range []string{goodKey["client_id"], goodKey["client_secret"], bad["client_secret"]} {
 		if strings.Contains(out, secret) {
 			t.Errorf("%q leaked:\n%s", secret, out)
 		}

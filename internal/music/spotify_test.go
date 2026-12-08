@@ -99,3 +99,15 @@ func TestSpotifyKeyNeverPrints(t *testing.T) {
 		t.Errorf("key leaked: %s", out)
 	}
 }
+
+func TestSecretNeverPrints(t *testing.T) {
+	var b strings.Builder
+	k := Secret{"token": "tok-456"}
+	c := Contributed{Key: k, By: 1}
+	slog.New(slog.NewTextHandler(&b, nil)).Info("x", "key", k, "c", c)
+	slog.New(slog.NewJSONHandler(&b, nil)).Info("x", "key", k, "c", c)
+	fmt.Fprintf(&b, "%v %+v %#v %s %q %v %+v", k, k, k, k, k, c, c)
+	if out := b.String(); strings.Contains(out, "tok-456") {
+		t.Errorf("key leaked: %s", out)
+	}
+}

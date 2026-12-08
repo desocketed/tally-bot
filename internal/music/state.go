@@ -76,83 +76,123 @@ func (p *Prefs) Clear(user snowflake.ID) error {
 
 // Contributed is a developer key and who gave it.
 type Contributed struct {
-	Key SpotifyKey
+	Key Secret
 	By  snowflake.ID
 	At  time.Time
 }
 
-// Keys holds contributed developer keys in a 0600 file of its own. Nothing
-// in it is ever logged; its errors never hold a key.
+// Keys holds contributed developer keys, one set per service, in a 0600
+// file of its own. Nothing in it is ever logged; its errors never hold a
+// key. Entries of services this build does not know are kept as they are.
 type Keys struct {
-	path    string
-	mu      sync.Mutex
-	spotify *Contributed
+	path  string
+	mu    sync.Mutex
+	known map[Service]Contributed
+	other map[string]json.RawMessage
 }
 
-// keyFile is the on-disk form; SpotifyKey itself marshals as "[redacted]".
-type keyFile struct {
-	Spotify *struct {
-		ClientID string       `json:"client_id"`
-		Secret   string       `json:"client_secret"`
-		By       snowflake.ID `json:"contributed_by"`
-		At       time.Time    `json:"contributed_at"`
-	} `json:"spotify,omitempty"`
-}
+// The on-disk form of one service's key: its fields by KeyField.ID beside
+// these two.
+const (
+	fieldBy = "contributed_by"
+	fieldAt = "contributed_at"
+)
 
 // OpenKeys reads path; a missing file holds no keys.
 func OpenKeys(path string) (*Keys, error) {
-	var f keyFile
+	var f map[string]json.RawMessage
 	if err := readJSON(path, &f); err != nil {
 		return nil, errors.New("music: unreadable key file")
 	}
-	k := &Keys{path: path}
-	if s := f.Spotify; s != nil && s.ClientID != "" && s.Secret != "" {
-		k.spotify = &Contributed{Key: SpotifyKey{ClientID: s.ClientID, Secret: s.Secret}, By: s.By, At: s.At}
+	k := &Keys{path: path, known: map[Service]Contributed{}, other: map[string]json.RawMessage{}}
+	for name, raw := range f {
+		d, ok := Lookup(Service(name))
+		if !ok || d.Key == nil {
+			k.other[name] = raw
+			continue
+		}
+		var e map[string]json.RawMessage
+		if json.Unmarshal(raw, &e) != nil {
+			return nil, errors.New("music: unreadable key file")
+		}
+		sec := Secret{}
+		for _, fd := range d.Key.Fields {
+			var v string
+			_ = json.Unmarshal(e[fd.ID], &v)
+			sec[fd.ID] = v
+		}
+		sec, ok = d.Key.Complete(sec)
+		if !ok {
+			continue
+		}
+		c := Contributed{Key: sec}
+		_ = json.Unmarshal(e[fieldBy], &c.By)
+		_ = json.Unmarshal(e[fieldAt], &c.At)
+		k.known[d.ID] = c
 	}
 	return k, nil
 }
 
-// Spotify is the contributed Spotify key, if any.
-func (k *Keys) Spotify() (Contributed, bool) {
+// Get is the key contributed for s, if any.
+func (k *Keys) Get(s Service) (Contributed, bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.spotify == nil {
-		return Contributed{}, false
-	}
-	return *k.spotify, true
+	c, ok := k.known[s]
+	return c, ok
 }
 
-// SetSpotify stores c, replacing any key.
-func (k *Keys) SetSpotify(c Contributed) error {
+// Set stores c for s, replacing any key; c must be complete for s.
+func (k *Keys) Set(s Service, c Contributed) error {
+	d, ok := Lookup(s)
+	if !ok || d.Key == nil {
+		return errors.New("music: service takes no key")
+	}
+	if c.Key, ok = d.Key.Complete(c.Key); !ok {
+		return errors.New("music: incomplete key")
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if err := k.write(&c); err != nil {
+	old, had := k.known[s]
+	k.known[s] = c
+	if err := k.write(); err != nil {
+		if had {
+			k.known[s] = old
+		} else {
+			delete(k.known, s)
+		}
 		return err
 	}
-	k.spotify = &c
 	return nil
 }
 
-// RemoveSpotify drops the Spotify key.
-func (k *Keys) RemoveSpotify() error {
+// Remove drops the key of s.
+func (k *Keys) Remove(s Service) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if err := k.write(nil); err != nil {
+	old, had := k.known[s]
+	if !had {
+		return nil
+	}
+	delete(k.known, s)
+	if err := k.write(); err != nil {
+		k.known[s] = old
 		return err
 	}
-	k.spotify = nil
 	return nil
 }
 
-func (k *Keys) write(c *Contributed) error {
-	var f keyFile
-	if c != nil {
-		f.Spotify = &struct {
-			ClientID string       `json:"client_id"`
-			Secret   string       `json:"client_secret"`
-			By       snowflake.ID `json:"contributed_by"`
-			At       time.Time    `json:"contributed_at"`
-		}{c.Key.ClientID, c.Key.Secret, c.By, c.At}
+// write needs k.mu held.
+func (k *Keys) write() error {
+	f := map[string]any{}
+	for name, raw := range k.other {
+		f[name] = raw
+	}
+	for s, c := range k.known {
+		e := map[string]any{fieldBy: c.By, fieldAt: c.At}
+		for id, v := range c.Key { // the plain map: Secret marshals redacted
+			e[id] = v
+		}
+		f[string(s)] = e
 	}
 	if err := writeJSON(k.path, f); err != nil {
 		return errors.New("music: could not write the key file")

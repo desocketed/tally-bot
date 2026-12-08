@@ -28,6 +28,9 @@ type Def struct {
 	// Search looks a track up by title and artist without a key. Nil when
 	// the service has no keyless search.
 	Search *Catalog
+	// Key is set when looking the service up takes a contributed developer
+	// key; nil for keyless services.
+	Key *KeySpec
 }
 
 // Catalog is a keyless search by title and artist: the request URL and a

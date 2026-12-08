@@ -125,6 +125,14 @@ or echoed. The key is used for search only. The contributor or a server
 admin (Administrator or Manage Server) gets a "Remove key" button in the
 same prompt. There are no slash commands.
 
+Each service is one file, `internal/music/svc_<name>.go`, listed once in
+`internal/music/registry.go`: its name, track key and link builder, its
+keyless search by title and artist if any, and, for a service that needs a
+developer key, the key form's fields and a client that checks and uses the
+key. Keys are kept per service in `music-keys.json`, one set each, and any
+service that needs one gets the same "<Name> ⚙" button, prompt, form and
+removal as Spotify.
+
 This needs the Message Content intent: turn it on in the developer portal
 (Bot, Privileged Gateway Intents) before enabling, or the gateway refuses
 to connect.

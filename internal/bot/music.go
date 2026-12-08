@@ -20,19 +20,14 @@ type Resolver interface {
 	Resolve(ctx context.Context, link string) (music.Result, error)
 }
 
-// SpotifySearcher searches Spotify with a contributed key.
-type SpotifySearcher interface {
-	Validate(ctx context.Context, k music.SpotifyKey) error
-	Search(ctx context.Context, k music.SpotifyKey, t music.Track) (link string, ok bool, err error)
-	Forget()
-}
-
 // Music is what the music feature needs.
 type Music struct {
 	Resolver Resolver
-	Spotify  SpotifySearcher
-	Prefs    *music.Prefs
-	Keys     *music.Keys
+	// Keyed holds the client of each service that needs a key, see
+	// music.NewKeyedClients; a service without one is never searched.
+	Keyed map[music.Service]music.KeyedClient
+	Prefs *music.Prefs
+	Keys  *music.Keys
 	// Beta lists the channels (or threads) that get the v2 reply and where
 	// the v2 interactions work. They count as music channels too.
 	Beta []snowflake.ID
@@ -148,14 +143,10 @@ func (b *Bot) replyMusic(channel snowflake.ID, m discord.Message, links []string
 			continue
 		}
 		posted = append(posted, r.YouTube.URL)
-		_, keyed := b.music.spotifyKey()
-		var spotify string
-		if keyed {
-			spotify, _ = b.music.linkOn(ctx, r, music.Spotify)
-		}
+		found, keyed := b.music.keyedLinks(ctx, r)
 		reply := discord.MessageCreate{
 			Content:         r.YouTube.URL,
-			Components:      musicRows(r, spotify, keyed),
+			Components:      musicRows(r, found, keyed),
 			AllowedMentions: &discord.AllowedMentions{Parse: []discord.AllowedMentionType{}},
 			Flags:           discord.MessageFlagSuppressNotifications,
 		}
@@ -165,11 +156,27 @@ func (b *Bot) replyMusic(channel snowflake.ID, m discord.Message, links []string
 	}
 }
 
-func (m *musicLinks) spotifyKey() (music.Contributed, bool) {
+// key is the key contributed for s.
+func (m *musicLinks) key(s music.Service) (music.Contributed, bool) {
 	if m.Keys == nil {
 		return music.Contributed{}, false
 	}
-	return m.Keys.Spotify()
+	return m.Keys.Get(s)
+}
+
+// keyedLinks searches r on each searchable service that needs a key and has
+// one: the links found, and which services have a key.
+func (m *musicLinks) keyedLinks(ctx context.Context, r music.Result) (found map[music.Service]string, keyed map[music.Service]bool) {
+	found, keyed = map[music.Service]string{}, map[music.Service]bool{}
+	for _, s := range music.Searchable() {
+		if !s.NeedsKey() {
+			continue
+		}
+		if _, keyed[s] = m.key(s); keyed[s] {
+			found[s], _ = m.linkOn(ctx, r, s)
+		}
+	}
+	return found, keyed
 }
 
 type linkState int
@@ -180,25 +187,26 @@ const (
 	linkNeedKey                  // the service needs a key nobody contributed
 )
 
-// linkOn is r's link on s, searching Spotify with the contributed key when
-// it has one.
+// linkOn is r's link on s, searching a service that needs a key with the
+// contributed one when it has one.
 func (m *musicLinks) linkOn(ctx context.Context, r music.Result, s music.Service) (string, linkState) {
 	if l := r.Links[s]; l != "" {
 		return l, linkFound
 	}
-	if s != music.Spotify {
+	if !s.NeedsKey() {
 		return "", linkNone
 	}
-	k, ok := m.spotifyKey()
-	if !ok || m.Spotify == nil {
+	k, ok := m.key(s)
+	c := m.Keyed[s]
+	if !ok || c == nil {
 		return "", linkNeedKey
 	}
 	if r.Track.Title == "" {
 		return "", linkNone
 	}
-	l, found, err := m.Spotify.Search(ctx, k.Key, r.Track)
+	l, found, err := c.Search(ctx, k.Key, r.Track)
 	if err != nil {
-		slog.Warn("music: spotify search", logging.KeyErr, err)
+		slog.Warn("music: keyed search", "service", s, logging.KeyErr, err)
 	}
 	if !found {
 		return "", linkNone
