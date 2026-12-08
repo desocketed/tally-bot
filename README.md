@@ -112,8 +112,19 @@ beta feature. Both lists are logged at startup.
 In a beta channel, under the video sits a row of link buttons: YouTube Music, Apple Music (the
 keyless iTunes Search API), Deezer (its keyless search) and Spotify, plus the
 posted link's own service, which is always there. The same matching rules
-apply to each; a service without a confident match is left out. Then
-"🎧 Mine" answers, only to the person clicking, with the track on their
+apply to each; a service without a confident match is left out; "🎧 Mine" ends the row.
+
+A beta channel also answers YouTube links (`youtube.com/watch?v=`,
+`music.youtube.com/watch?v=`, `youtu.be/`), but only for music tracks:
+YouTube Music's keyless watch-queue endpoint must class the video as official
+audio (`MUSIC_VIDEO_TYPE_ATV`) or an official music video
+(`MUSIC_VIDEO_TYPE_OMV`), and names the title and artists. Uploads and
+anything else get no reply. The reply is "🎵 <Title> — <Artist>" without a
+link (the posted video already embeds), then the same row; YouTube Music is
+left out of it for a `music.youtube.com` post, and with no other service
+matched the bot says nothing. Plain music channels keep ignoring YouTube.
+
+In either reply, "🎧 Mine" answers, only to the person clicking, with the track on their
 service. The first click asks for the service with a select and remembers it
 (`music-prefs.json` in the state directory); every answer has a
 "Change service" button, whose select also offers "Forget my choice". Button

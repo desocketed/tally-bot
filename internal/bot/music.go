@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -86,12 +87,17 @@ func (m *musicLinks) first(message snowflake.ID, now time.Time) bool {
 }
 
 // musicLinks returns the links of m to answer, or none: music off, an
-// music channel list that lacks the channel, a bot author, a repeat.
+// music channel list that lacks the channel, a bot author, a repeat. YouTube
+// links count in beta channels only.
 func (b *Bot) musicLinks(channel snowflake.ID, m discord.Message) []string {
 	if b.music == nil || !b.listed(b.music.only, channel) || m.Author.Bot {
 		return nil
 	}
-	links := music.Find(m.Content)
+	find := music.Find
+	if b.inBeta(channel) {
+		find = music.FindWithYouTube
+	}
+	links := find(m.Content)
 	if len(links) == 0 || !b.music.first(m.ID, b.clock.Now()) {
 		return nil
 	}
@@ -131,6 +137,11 @@ func (b *Bot) replyMusicV1(channel snowflake.ID, m discord.Message, links []stri
 // replyMusic looks each link up and replies to m once per track with an
 // official YouTube video: the video's link, which Discord plays inline, and
 // the row of service links. Nothing found, nothing posted.
+//
+// A posted YouTube video already plays inline, so its reply is the track's
+// name, without a link, and the row; YouTube Music is left out of it when
+// the post was a YouTube Music link. With no other service matched, nothing
+// is posted.
 func (b *Bot) replyMusic(channel snowflake.ID, m discord.Message, links []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), MusicBudget)
 	defer cancel()
@@ -146,8 +157,19 @@ func (b *Bot) replyMusic(channel snowflake.ID, m discord.Message, links []string
 		}
 		posted = append(posted, r.YouTube.URL)
 		found, keyed := b.music.keyedLinks(ctx, r)
+		content := r.YouTube.URL
+		if r.From == music.YouTubeMusic {
+			if music.OnYouTubeMusic(l) {
+				r.Links = maps.Clone(r.Links)
+				delete(r.Links, music.YouTubeMusic)
+			}
+			if !matchedElsewhere(r, found) {
+				continue
+			}
+			content = "🎵 " + r.Track.Title + " — " + r.Track.Artist
+		}
 		reply := discord.MessageCreate{
-			Content:         r.YouTube.URL,
+			Content:         content,
 			Components:      musicRows(r, found, keyed),
 			AllowedMentions: &discord.AllowedMentions{Parse: []discord.AllowedMentionType{}},
 			Flags:           discord.MessageFlagSuppressNotifications,
@@ -156,6 +178,22 @@ func (b *Bot) replyMusic(channel snowflake.ID, m discord.Message, links []string
 			slog.Warn("music: reply", logging.KeyErr, err)
 		}
 	}
+}
+
+// matchedElsewhere reports whether a posted YouTube video's track has a
+// link on a service other than YouTube Music.
+func matchedElsewhere(r music.Result, found map[music.Service]string) bool {
+	for s, l := range r.Links {
+		if s != music.YouTubeMusic && l != "" {
+			return true
+		}
+	}
+	for _, l := range found {
+		if l != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // key is the key contributed for s.
