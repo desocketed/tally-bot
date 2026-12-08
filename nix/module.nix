@@ -40,6 +40,7 @@ in
       example = "name group";
       description = "Slash command name; two words register the first with the second as a subcommand group.";
     };
+    music.enable = lib.mkEnableOption "replies with the official YouTube video for music links in allowedChannels (needs the Message Content intent)";
     suggest = {
       enable = lib.mkEnableOption "model-suggested defaults in the create modal (needs the Message Content intent and ${keyFile})";
       messages = lib.mkOption {
@@ -75,6 +76,7 @@ in
           "PING_GROUPS_COMMAND=${cfg.command}"
           "PING_GROUPS_ALLOWED_CHANNELS=${lib.concatStringsSep "," cfg.allowedChannels}"
         ]
+        ++ lib.optional cfg.music.enable "PING_GROUPS_MUSIC=1"
         ++ lib.optionals cfg.suggest.enable [
           "PING_GROUPS_SUGGEST=1"
           "PING_GROUPS_SUGGEST_MESSAGES=${toString cfg.suggest.messages}"

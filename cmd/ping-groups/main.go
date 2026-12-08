@@ -21,6 +21,7 @@ import (
 	"ping-groups/internal/config"
 	"ping-groups/internal/group"
 	"ping-groups/internal/logging"
+	"ping-groups/internal/music"
 	"ping-groups/internal/presence"
 	"ping-groups/internal/recover"
 	"ping-groups/internal/scheduler"
@@ -54,9 +55,9 @@ func run(path string) error {
 	}
 
 	// Guild messages are needed to see mentions and replies; message content
-	// is privileged, so ask for it only when suggestions are on.
+	// is privileged, so ask for it only when suggestions or music are on.
 	intents := gateway.IntentGuilds | gateway.IntentGuildMessages
-	if cfg.Suggest.Enabled {
+	if cfg.Suggest.Enabled || cfg.Music {
 		intents |= gateway.IntentMessageContent
 	}
 	gwOpts := []gateway.ConfigOpt{gateway.WithIntents(intents),
@@ -96,6 +97,14 @@ func run(path string) error {
 	}
 	if len(cfg.Allowed) > 0 {
 		slog.Info("test mode: restricted to channels", "channels", cfg.AllowedChannels)
+	}
+
+	switch {
+	case cfg.Music && len(cfg.Allowed) == 0:
+		slog.Warn("music links stay off: they need allowed_channels")
+	case cfg.Music:
+		b.EnableMusic(music.NewClient())
+		slog.Info("music links on")
 	}
 
 	if s := cfg.Suggest; s.Enabled {

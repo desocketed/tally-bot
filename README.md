@@ -8,7 +8,7 @@ select. When the group ends the role is deleted and the card greys out.
 - Durations: 1h, 3h, tonight (02:00 America/New_York), 24h or custom (15m to 72h).
 - End: the creator, or anyone with Manage Messages.
 - Creation is refused once a server has 240 roles (Discord caps at 250).
-- Gateway intent: Guilds only (plus Message Content with suggestions). Permissions: View Channel, Send Messages,
+- Gateway intent: Guilds only (plus Message Content with suggestions or music links). Permissions: View Channel, Send Messages,
   Manage Roles (`268438528`). The bot's role must sit above the group roles.
 - Role sweep, at startup per server and every 15 minutes: ends overdue groups and deletes
   roles the bot made but no longer tracks. An untracked role is deleted only if it has no
@@ -67,6 +67,25 @@ To get a thread ID: Discord Settings, Advanced, enable Developer Mode; then
 right-click the thread, Copy Thread ID. Commands are global slash commands and
 work in threads without extra intents; the bot needs View Channel and Send
 Messages in Threads there, and public threads need nothing else.
+
+## Music links (optional, off by default)
+
+With `music = true` (or `PING_GROUPS_MUSIC=1`; on NixOS
+`services.ping-groups.music.enable`), a Spotify, Apple Music, Tidal, Deezer or
+SoundCloud track or album link posted in one of the `allowed_channels` gets a
+reply, without a ping, holding the track's official YouTube video, which
+Discord embeds. YouTube links themselves are ignored. With `allowed_channels`
+empty the feature stays off.
+
+The video comes from the song.link (Odesli) API, keyless: at most one request
+every 6 s, answers cached for a day. A video is only posted when it is
+clearly official: the channel is the artist's own ("<artist> - Topic",
+"<artist>VEVO" or the artist's name) and the video title has the track's
+title. When unsure, the bot says nothing.
+
+This needs the Message Content intent: turn it on in the developer portal
+(Bot, Privileged Gateway Intents) before enabling, or the gateway refuses
+to connect.
 
 ## Suggestions (optional, off by default)
 
