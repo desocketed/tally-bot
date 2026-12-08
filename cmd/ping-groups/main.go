@@ -96,15 +96,17 @@ func run(path string) error {
 		slog.Info("mention hook on", "to", to)
 	}
 	if len(cfg.Allowed) > 0 {
-		slog.Info("test mode: restricted to channels", "channels", cfg.AllowedChannels)
+		slog.Info("ping groups and suggestions restricted to channels", "channels", cfg.AllowedChannels)
+	} else {
+		slog.Info("ping groups and suggestions allowed in every channel")
 	}
 
 	switch {
-	case cfg.Music && len(cfg.Allowed) == 0:
-		slog.Warn("music links stay off: they need allowed_channels")
+	case cfg.Music && len(cfg.MusicIDs) == 0:
+		slog.Warn("music links stay off: they need music_channels")
 	case cfg.Music:
-		b.EnableMusic(music.NewClient())
-		slog.Info("music links on")
+		b.EnableMusic(music.NewClient(), cfg.MusicIDs...)
+		slog.Info("music links on", "channels", cfg.MusicChannels)
 	}
 
 	if s := cfg.Suggest; s.Enabled {

@@ -28,6 +28,11 @@ type Config struct {
 	AllowedChannels []string       `toml:"allowed_channels"`
 	Allowed         []snowflake.ID `toml:"-"` // AllowedChannels, parsed
 
+	// MusicChannels is where music links are answered; empty means nowhere.
+	// Default $PING_GROUPS_MUSIC_CHANNELS, comma separated.
+	MusicChannels []string       `toml:"music_channels"`
+	MusicIDs      []snowflake.ID `toml:"-"` // MusicChannels, parsed
+
 	// Command is the slash command's name: "name", or "name group" to nest
 	// create under a subcommand group. Default $PING_GROUPS_COMMAND, else "ping".
 	Command     string       `toml:"command"`
@@ -35,9 +40,9 @@ type Config struct {
 
 	Suggest Suggest `toml:"suggest"`
 
-	// Music answers music links in AllowedChannels with the track's official
+	// Music answers music links in MusicChannels with the track's official
 	// YouTube video; it needs the Message Content intent and does nothing
-	// while AllowedChannels is empty. Default $PING_GROUPS_MUSIC=1.
+	// while MusicChannels is empty. Default $PING_GROUPS_MUSIC=1.
 	Music bool `toml:"music"`
 
 	// PresenceFile is the optional JSON file supplying the bot's status text;
@@ -83,17 +88,19 @@ func Load(path string) (*Config, error) {
 	if env := strings.TrimSpace(os.Getenv("PING_GROUPS_ALLOWED_CHANNELS")); env != "" {
 		c.AllowedChannels = strings.Split(env, ",")
 	}
+	if env := strings.TrimSpace(os.Getenv("PING_GROUPS_MUSIC_CHANNELS")); env != "" {
+		c.MusicChannels = strings.Split(env, ",")
+	}
 	if _, err := toml.DecodeFile(path, c); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	for _, s := range c.AllowedChannels {
-		id, err := snowflake.Parse(strings.TrimSpace(s))
-		if err != nil {
-			return nil, fmt.Errorf("allowed_channels: %q is not a channel ID", s)
-		}
-		c.Allowed = append(c.Allowed, id)
-	}
 	var err error
+	if c.Allowed, err = parseIDs("allowed_channels", c.AllowedChannels); err != nil {
+		return nil, err
+	}
+	if c.MusicIDs, err = parseIDs("music_channels", c.MusicChannels); err != nil {
+		return nil, err
+	}
 	if c.CommandPath, err = command.ParsePath(c.Command); err != nil {
 		return nil, fmt.Errorf("command %q: %w", c.Command, err)
 	}
@@ -109,6 +116,18 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	return c, nil
+}
+
+func parseIDs(name string, in []string) ([]snowflake.ID, error) {
+	var ids []snowflake.ID
+	for _, s := range in {
+		id, err := snowflake.Parse(strings.TrimSpace(s))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %q is not a channel ID", name, s)
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 var ErrKey = errors.New("anthropic key file is empty")

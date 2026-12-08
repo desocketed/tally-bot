@@ -49,8 +49,9 @@ re-register; Discord can take a moment to show the change.
 
 ## Test mode
 
-`allowed_channels` limits the bot to the listed channel or thread IDs; empty
-(the default) means everywhere. Slash commands, buttons and modals anywhere
+`allowed_channels` limits ping groups (and suggestions) to the listed channel or
+thread IDs; empty (the default) means every channel. Music links and the
+mention hook have their own lists. Slash commands, buttons and modals anywhere
 else get an ephemeral "only available in the test thread" answer and change
 nothing. Groups are only created, and their cards posted, where the command
 ran, so they stay inside the list.
@@ -72,11 +73,12 @@ Messages in Threads there, and public threads need nothing else.
 
 With `music = true` (or `PING_GROUPS_MUSIC=1`; on NixOS
 `services.ping-groups.music.enable`), a Spotify, Apple Music, Tidal, Deezer or
-SoundCloud track link posted in one of the `allowed_channels` gets a reply,
+SoundCloud track link posted in one of the `music_channels` (or
+`PING_GROUPS_MUSIC_CHANNELS=id1,id2`; on NixOS `services.ping-groups.musicChannels`) gets a reply,
 without a ping, holding the track's official YouTube video
 (`https://www.youtube.com/watch?v=…`), which Discord embeds as a player.
-Albums, playlists and YouTube links are ignored. With `allowed_channels` empty
-the feature stays off.
+Albums, playlists and YouTube links are ignored. With `music_channels` empty
+the feature stays off; `allowed_channels` does not affect it.
 
 No API keys: the title and artist come from the link's service (Spotify and
 Tidal page meta tags, the iTunes Lookup API, the Deezer API, SoundCloud

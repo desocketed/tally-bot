@@ -29,15 +29,20 @@ const MusicBudget = 2 * time.Minute
 const musicSeenFor = time.Hour
 
 type musicLinks struct {
+	only []snowflake.ID // channels music acts in; never empty
 	yt   YouTubeFinder
 	mu   sync.Mutex
 	seen map[snowflake.ID]time.Time
 }
 
-// EnableMusic answers music links in the allowed channels with the track's
-// official YouTube video. It never acts while the bot is allowed everywhere.
-func (b *Bot) EnableMusic(yt YouTubeFinder) {
-	b.music = &musicLinks{yt: yt, seen: map[snowflake.ID]time.Time{}}
+// EnableMusic answers music links in channels, and only there, with the
+// track's official YouTube video. Without channels it stays off.
+func (b *Bot) EnableMusic(yt YouTubeFinder, channels ...snowflake.ID) {
+	if len(channels) == 0 {
+		b.music = nil
+		return
+	}
+	b.music = &musicLinks{only: channels, yt: yt, seen: map[snowflake.ID]time.Time{}}
 }
 
 // first reports whether message is new, and remembers it.
@@ -57,9 +62,9 @@ func (m *musicLinks) first(message snowflake.ID, now time.Time) bool {
 }
 
 // musicLinks returns the links of m to answer, or none: music off, an
-// allow-list that is empty or lacks the channel, a bot author, a repeat.
+// music channel list that lacks the channel, a bot author, a repeat.
 func (b *Bot) musicLinks(channel snowflake.ID, m discord.Message) []string {
-	if b.music == nil || len(b.only) == 0 || !slices.Contains(b.only, channel) || m.Author.Bot {
+	if b.music == nil || !slices.Contains(b.music.only, channel) || m.Author.Bot {
 		return nil
 	}
 	links := music.Find(m.Content)

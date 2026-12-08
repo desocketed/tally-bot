@@ -26,12 +26,11 @@ const allowed, elsewhere = snowflake.ID(10), snowflake.ID(11)
 func musicBot(t *testing.T) (*Bot, *fakeAPI) {
 	api := &fakeAPI{}
 	b := newBot(t, api)
-	b.Restrict(allowed)
 	b.EnableMusic(fakeFinder{
 		"https://open.spotify.com/track/a": {URL: "https://www.youtube.com/watch?v=A"},
 		"https://tidal.com/track/1":        {URL: "https://www.youtube.com/watch?v=A"},
 		"https://deezer.com/track/2":       {URL: "https://www.youtube.com/watch?v=B"},
-	})
+	}, allowed)
 	return b, api
 }
 
@@ -60,13 +59,19 @@ func TestMusicLinksGate(t *testing.T) {
 		t.Errorf("repeat of the same message: %v", got)
 	}
 
-	b.Restrict() // allowed everywhere: music stays off
-	if got := b.musicLinks(allowed, msg(5, link)); got != nil {
-		t.Errorf("empty allow-list: %v", got)
+	// The general allow-list neither enables nor limits music.
+	b.Restrict(elsewhere)
+	if got := b.musicLinks(allowed, msg(5, link)); len(got) != 1 {
+		t.Errorf("music channel outside the general list: %v", got)
+	}
+	empty := newBot(t, &fakeAPI{})
+	empty.EnableMusic(fakeFinder{})
+	if got := empty.musicLinks(allowed, msg(6, link)); got != nil {
+		t.Errorf("empty music list: %v", got)
 	}
 	off := New(&fakeAPI{}, nil, nil)
 	off.Restrict(allowed)
-	if got := off.musicLinks(allowed, msg(6, link)); got != nil {
+	if got := off.musicLinks(allowed, msg(7, link)); got != nil {
 		t.Errorf("music off: %v", got)
 	}
 }

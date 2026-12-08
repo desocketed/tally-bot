@@ -27,6 +27,31 @@ func TestAllowedChannels(t *testing.T) {
 	}
 }
 
+func TestMusicChannels(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CREDENTIALS_DIRECTORY", dir)
+	t.Setenv("STATE_DIRECTORY", dir)
+	_ = os.WriteFile(filepath.Join(dir, "token"), []byte("secret\n"), 0o600)
+	none := filepath.Join(dir, "none.toml")
+	if c, err := Load(none); err != nil || len(c.MusicIDs) != 0 || len(c.Allowed) != 0 {
+		t.Fatalf("empty by default: %+v, %v", c, err)
+	}
+	cfg := filepath.Join(dir, "c.toml")
+	_ = os.WriteFile(cfg, []byte("music_channels = [\"5\", \"6\"]\n"), 0o600)
+	c, err := Load(cfg)
+	if err != nil || len(c.MusicIDs) != 2 || c.MusicIDs[1] != 6 || len(c.Allowed) != 0 {
+		t.Fatalf("toml: %+v, %v", c, err)
+	}
+	t.Setenv("PING_GROUPS_MUSIC_CHANNELS", "7, 8")
+	if c, err = Load(none); err != nil || len(c.MusicIDs) != 2 || c.MusicIDs[0] != 7 {
+		t.Fatalf("env: %+v, %v", c, err)
+	}
+	t.Setenv("PING_GROUPS_MUSIC_CHANNELS", "oops")
+	if _, err = Load(none); err == nil {
+		t.Fatal("bad ID accepted")
+	}
+}
+
 func TestSuggest(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CREDENTIALS_DIRECTORY", dir)

@@ -34,13 +34,19 @@ in
       example = [ "123456789012345678" ];
       description = "Channel or thread IDs the bot is limited to (test mode); empty means everywhere.";
     };
+    musicChannels = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "123456789012345678" ];
+      description = "Channel or thread IDs where music links are answered; empty means nowhere.";
+    };
     command = lib.mkOption {
       type = lib.types.strMatching "[a-z0-9_-]+( [a-z0-9_-]+)?";
       default = "ping";
       example = "name group";
       description = "Slash command name; two words register the first with the second as a subcommand group.";
     };
-    music.enable = lib.mkEnableOption "replies with the official YouTube video for music links in allowedChannels (needs the Message Content intent)";
+    music.enable = lib.mkEnableOption "replies with the official YouTube video for music links in musicChannels (needs the Message Content intent)";
     suggest = {
       enable = lib.mkEnableOption "model-suggested defaults in the create modal (needs the Message Content intent and ${keyFile})";
       messages = lib.mkOption {
@@ -76,7 +82,10 @@ in
           "PING_GROUPS_COMMAND=${cfg.command}"
           "PING_GROUPS_ALLOWED_CHANNELS=${lib.concatStringsSep "," cfg.allowedChannels}"
         ]
-        ++ lib.optional cfg.music.enable "PING_GROUPS_MUSIC=1"
+        ++ lib.optionals cfg.music.enable [
+          "PING_GROUPS_MUSIC=1"
+          "PING_GROUPS_MUSIC_CHANNELS=${lib.concatStringsSep "," cfg.musicChannels}"
+        ]
         ++ lib.optionals cfg.suggest.enable [
           "PING_GROUPS_SUGGEST=1"
           "PING_GROUPS_SUGGEST_MESSAGES=${toString cfg.suggest.messages}"
