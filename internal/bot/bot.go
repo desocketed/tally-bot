@@ -69,8 +69,9 @@ type Bot struct {
 	buf   *suggest.Buffer // recent messages, memory only
 	fetch int             // history size for a channel the buffer has not seen
 
-	hook    hook.Sender // nil: nobody is told when the bot is addressed
-	limiter *hook.Limiter
+	hook     hook.Sender // nil: nobody is told when the bot is addressed
+	hookOnly []snowflake.ID
+	limiter  *hook.Limiter
 
 	music *musicLinks // nil: music links are ignored
 }
@@ -224,23 +225,35 @@ func (b *Bot) OnMessage(e *events.GuildMessageCreate) {
 	b.buf.Add(e.ChannelID, toMessage(m))
 }
 
-// EnableHook forwards each mention of the bot, or reply to it, through send.
-func (b *Bot) EnableHook(send hook.Sender) { b.hook, b.limiter = send, hook.NewLimiter() }
-
-// forward tells the manager, ids only, that the bot was addressed. It never replies.
-func (b *Bot) forward(e *events.GuildMessageCreate) {
-	if b.hook == nil {
+// EnableHook forwards each mention of the bot, or reply to it, in channels and
+// only there, through send. Without channels it stays off.
+func (b *Bot) EnableHook(send hook.Sender, channels ...snowflake.ID) {
+	if len(channels) == 0 {
+		b.hook = nil
 		return
 	}
-	m := e.Message
-	hm := hook.Message{Channel: e.ChannelID, ID: m.ID, Author: m.Author.ID, AuthorIsBot: m.Author.Bot}
+	b.hook, b.hookOnly, b.limiter = send, channels, hook.NewLimiter()
+}
+
+// hookEvent classifies m, posted in channel, for the hook: nothing while the
+// hook is off or outside its channels, or when m does not address self.
+func (b *Bot) hookEvent(channel snowflake.ID, m discord.Message, self snowflake.ID) (hook.Event, bool) {
+	if b.hook == nil || !slices.Contains(b.hookOnly, channel) {
+		return hook.Event{}, false
+	}
+	hm := hook.Message{Channel: channel, ID: m.ID, Author: m.Author.ID, AuthorIsBot: m.Author.Bot}
 	for _, u := range m.Mentions {
 		hm.Mentioned = append(hm.Mentioned, u.ID)
 	}
 	if r := m.ReferencedMessage; r != nil {
 		hm.ReplyToAuthor = r.Author.ID
 	}
-	ev, ok := hook.Classify(hm, e.Client().ID(), b.only)
+	return hook.Classify(hm, self, b.hookOnly)
+}
+
+// forward tells the manager, ids only, that the bot was addressed. It never replies.
+func (b *Bot) forward(e *events.GuildMessageCreate) {
+	ev, ok := b.hookEvent(e.ChannelID, e.Message, e.Client().ID())
 	if !ok || !b.limiter.Allow(ev.Author, b.clock.Now()) {
 		return
 	}

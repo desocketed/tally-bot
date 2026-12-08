@@ -69,6 +69,13 @@ right-click the thread, Copy Thread ID. Commands are global slash commands and
 work in threads without extra intents; the bot needs View Channel and Send
 Messages in Threads there, and public threads need nothing else.
 
+## Mention hook (optional)
+
+With `PING_GROUPS_HOOK_TO` set, mentions of the bot and replies to it are
+forwarded (ids only) to that target, but only from the `hook_channels` (or
+`PING_GROUPS_HOOK_CHANNELS=id1,id2`). With `hook_channels` empty the hook stays
+off; `allowed_channels` does not affect it.
+
 ## Music links (optional, off by default)
 
 With `music = true` (or `PING_GROUPS_MUSIC=1`; on NixOS

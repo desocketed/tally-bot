@@ -33,6 +33,12 @@ type Config struct {
 	MusicChannels []string       `toml:"music_channels"`
 	MusicIDs      []snowflake.ID `toml:"-"` // MusicChannels, parsed
 
+	// HookChannels is where mentions of the bot are forwarded to the manager
+	// (when $PING_GROUPS_HOOK_TO is set); empty means nowhere. Default
+	// $PING_GROUPS_HOOK_CHANNELS, comma separated.
+	HookChannels []string       `toml:"hook_channels"`
+	HookIDs      []snowflake.ID `toml:"-"` // HookChannels, parsed
+
 	// Command is the slash command's name: "name", or "name group" to nest
 	// create under a subcommand group. Default $PING_GROUPS_COMMAND, else "ping".
 	Command     string       `toml:"command"`
@@ -91,6 +97,9 @@ func Load(path string) (*Config, error) {
 	if env := strings.TrimSpace(os.Getenv("PING_GROUPS_MUSIC_CHANNELS")); env != "" {
 		c.MusicChannels = strings.Split(env, ",")
 	}
+	if env := strings.TrimSpace(os.Getenv("PING_GROUPS_HOOK_CHANNELS")); env != "" {
+		c.HookChannels = strings.Split(env, ",")
+	}
 	if _, err := toml.DecodeFile(path, c); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -99,6 +108,9 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	if c.MusicIDs, err = parseIDs("music_channels", c.MusicChannels); err != nil {
+		return nil, err
+	}
+	if c.HookIDs, err = parseIDs("hook_channels", c.HookChannels); err != nil {
 		return nil, err
 	}
 	if c.CommandPath, err = command.ParsePath(c.Command); err != nil {

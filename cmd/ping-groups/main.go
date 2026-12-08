@@ -92,8 +92,12 @@ func run(path string) error {
 	b.Restrict(cfg.Allowed...)
 	b.SetCommand(cfg.CommandPath)
 	if to := os.Getenv("PING_GROUPS_HOOK_TO"); to != "" {
-		b.EnableHook(hook.Bus(to))
-		slog.Info("mention hook on", "to", to)
+		if len(cfg.HookIDs) == 0 {
+			slog.Warn("mention hook stays off: it needs hook_channels")
+		} else {
+			b.EnableHook(hook.Bus(to), cfg.HookIDs...)
+			slog.Info("mention hook on", "to", to, "channels", cfg.HookChannels)
+		}
 	}
 	if len(cfg.Allowed) > 0 {
 		slog.Info("ping groups and suggestions restricted to channels", "channels", cfg.AllowedChannels)
