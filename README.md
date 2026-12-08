@@ -72,16 +72,20 @@ Messages in Threads there, and public threads need nothing else.
 
 With `music = true` (or `PING_GROUPS_MUSIC=1`; on NixOS
 `services.ping-groups.music.enable`), a Spotify, Apple Music, Tidal, Deezer or
-SoundCloud track or album link posted in one of the `allowed_channels` gets a
-reply, without a ping, holding the track's official YouTube video, which
-Discord embeds. YouTube links themselves are ignored. With `allowed_channels`
-empty the feature stays off.
+SoundCloud track link posted in one of the `allowed_channels` gets a reply,
+without a ping, holding the track's official YouTube video
+(`https://www.youtube.com/watch?v=…`), which Discord embeds as a player.
+Albums, playlists and YouTube links are ignored. With `allowed_channels` empty
+the feature stays off.
 
-The video comes from the song.link (Odesli) API, keyless: at most one request
-every 6 s, answers cached for a day. A video is only posted when it is
-clearly official: the channel is the artist's own ("<artist> - Topic",
-"<artist>VEVO" or the artist's name) and the video title has the track's
-title. When unsure, the bot says nothing.
+No API keys: the title and artist come from the link's service (Spotify and
+Tidal page meta tags, the iTunes Lookup API, the Deezer API, SoundCloud
+oEmbed), then YouTube Music's own web search, filtered to songs, finds the
+track. Only its "Songs" results count (catalog audio and official videos);
+the top three are checked and one is posted only if the title matches (case,
+punctuation and remaster or edit tails aside, and not a live, remix or other
+version the original is not) and the main artist matches. When unsure, the
+bot says nothing. One lookup runs at a time, 6 s apart, cached for a day.
 
 This needs the Message Content intent: turn it on in the developer portal
 (Bot, Privileged Gateway Intents) before enabling, or the gateway refuses

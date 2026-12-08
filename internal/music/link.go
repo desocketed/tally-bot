@@ -1,5 +1,5 @@
 // Package music finds music links in chat and looks up the official YouTube
-// video of the same track through the Odesli (song.link) API.
+// video of the same track through YouTube Music's search, without API keys.
 package music
 
 import (
