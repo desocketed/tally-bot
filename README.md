@@ -98,7 +98,16 @@ bot says nothing. One lookup runs at a time, 6 s apart, cached for a day.
 A thread under a listed channel counts as listed (this holds for
 `hook_channels` too).
 
-Under the video sits a row of link buttons: YouTube Music, Apple Music (the
+The service-link buttons, "🎧 Mine" and the Spotify key form below are a beta
+(v2). Only channels or threads in `music_beta_channels` (or
+`PING_GROUPS_MUSIC_BETA_CHANNELS=id1,id2`; on NixOS
+`services.ping-groups.musicBetaChannels`) get them; they count as music
+channels even when not in `music_channels`. Every other music channel gets the
+plain reply above: the YouTube link alone, no buttons. Music buttons, selects
+and forms used outside the beta channels answer ephemerally that this is a
+beta feature. Both lists are logged at startup.
+
+In a beta channel, under the video sits a row of link buttons: YouTube Music, Apple Music (the
 keyless iTunes Search API), Deezer (its keyless search) and Spotify, plus the
 posted link's own service, which is always there. The same matching rules
 apply to each; a service without a confident match is left out. Then
@@ -114,8 +123,7 @@ app's client ID and secret, checked with a client-credentials token request
 and stored in `music-keys.json` (mode 0600, with who gave it), never logged
 or echoed. The key is used for search only. The contributor or a server
 admin (Administrator or Manage Server) gets a "Remove key" button in the
-same prompt. There are no slash commands. Music buttons and forms used
-outside the music channels answer "Music lives in #…".
+same prompt. There are no slash commands.
 
 This needs the Message Content intent: turn it on in the developer portal
 (Bot, Privileged Gateway Intents) before enabling, or the gateway refuses

@@ -27,6 +27,23 @@ func TestAllowedChannels(t *testing.T) {
 	}
 }
 
+func TestMusicBetaChannels(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CREDENTIALS_DIRECTORY", dir)
+	t.Setenv("STATE_DIRECTORY", dir)
+	_ = os.WriteFile(filepath.Join(dir, "token"), []byte("secret\n"), 0o600)
+	none := filepath.Join(dir, "none.toml")
+	t.Setenv("PING_GROUPS_MUSIC_BETA_CHANNELS", "7, 8")
+	c, err := Load(none)
+	if err != nil || len(c.MusicBetaIDs) != 2 || c.MusicBetaIDs[1] != 8 || len(c.MusicIDs) != 0 {
+		t.Errorf("env: %v %v", c, err)
+	}
+	t.Setenv("PING_GROUPS_MUSIC_BETA_CHANNELS", "oops")
+	if _, err := Load(none); err == nil {
+		t.Error("bad beta id accepted")
+	}
+}
+
 func TestMusicChannels(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CREDENTIALS_DIRECTORY", dir)

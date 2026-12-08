@@ -32,6 +32,10 @@ type Config struct {
 	// Default $PING_GROUPS_MUSIC_CHANNELS, comma separated.
 	MusicChannels []string       `toml:"music_channels"`
 	MusicIDs      []snowflake.ID `toml:"-"` // MusicChannels, parsed
+	// MusicBetaChannels get the v2 music reply and interactions; they count
+	// as music channels. Default $PING_GROUPS_MUSIC_BETA_CHANNELS.
+	MusicBetaChannels []string       `toml:"music_beta_channels"`
+	MusicBetaIDs      []snowflake.ID `toml:"-"` // MusicBetaChannels, parsed
 
 	// HookChannels is where mentions of the bot are forwarded to the manager
 	// (when $PING_GROUPS_HOOK_TO is set); empty means nowhere. Default
@@ -97,6 +101,9 @@ func Load(path string) (*Config, error) {
 	if env := strings.TrimSpace(os.Getenv("PING_GROUPS_MUSIC_CHANNELS")); env != "" {
 		c.MusicChannels = strings.Split(env, ",")
 	}
+	if env := strings.TrimSpace(os.Getenv("PING_GROUPS_MUSIC_BETA_CHANNELS")); env != "" {
+		c.MusicBetaChannels = strings.Split(env, ",")
+	}
 	if env := strings.TrimSpace(os.Getenv("PING_GROUPS_HOOK_CHANNELS")); env != "" {
 		c.HookChannels = strings.Split(env, ",")
 	}
@@ -108,6 +115,9 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	if c.MusicIDs, err = parseIDs("music_channels", c.MusicChannels); err != nil {
+		return nil, err
+	}
+	if c.MusicBetaIDs, err = parseIDs("music_beta_channels", c.MusicBetaChannels); err != nil {
 		return nil, err
 	}
 	if c.HookIDs, err = parseIDs("hook_channels", c.HookChannels); err != nil {

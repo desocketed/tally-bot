@@ -220,7 +220,11 @@ func (b *Bot) OnMessage(e *events.GuildMessageCreate) {
 	m := e.Message
 	b.forward(e)
 	if links := b.musicLinks(e.ChannelID, m); len(links) > 0 {
-		go b.replyMusic(e.ChannelID, m, links)
+		if b.inBeta(e.ChannelID) {
+			go b.replyMusic(e.ChannelID, m, links)
+		} else {
+			go b.replyMusicV1(e.ChannelID, m, links)
+		}
 	}
 	if b.buf == nil || m.Content == "" || !b.Allowed(e.ChannelID) {
 		return

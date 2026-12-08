@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,6 +33,9 @@ type Music struct {
 	Spotify  SpotifySearcher
 	Prefs    *music.Prefs
 	Keys     *music.Keys
+	// Beta lists the channels (or threads) that get the v2 reply and where
+	// the v2 interactions work. They count as music channels too.
+	Beta []snowflake.ID
 }
 
 // MusicBudget bounds the lookups for one message or interaction, queueing
@@ -44,20 +48,28 @@ const musicSeenFor = time.Hour
 
 type musicLinks struct {
 	Music
-	only []snowflake.ID // channels music acts in; never empty
+	only []snowflake.ID // channels music acts in, beta ones included; never empty
+	beta []snowflake.ID // channels that get the v2 reply
 	mu   sync.Mutex
 	seen map[snowflake.ID]time.Time
 }
 
-// EnableMusic answers music links in channels, and only there, with the
-// track's official YouTube video and a row of links to the other services.
-// Without channels it stays off.
+// EnableMusic answers music links in channels and m.Beta, and only there.
+// Channels outside m.Beta get the track's official YouTube link alone (v1);
+// beta channels get it with a row of links to the other services (v2).
+// Without any channel it stays off.
 func (b *Bot) EnableMusic(m Music, channels ...snowflake.ID) {
-	if len(channels) == 0 {
+	only := slices.Concat(channels, m.Beta)
+	if len(only) == 0 {
 		b.music = nil
 		return
 	}
-	b.music = &musicLinks{Music: m, only: channels, seen: map[snowflake.ID]time.Time{}}
+	b.music = &musicLinks{Music: m, only: only, beta: m.Beta, seen: map[snowflake.ID]time.Time{}}
+}
+
+// inBeta reports whether channel gets the v2 reply and interactions.
+func (b *Bot) inBeta(channel snowflake.ID) bool {
+	return b.music != nil && b.listed(b.music.beta, channel)
 }
 
 // first reports whether message is new, and remembers it.
@@ -87,6 +99,38 @@ func (b *Bot) musicLinks(channel snowflake.ID, m discord.Message) []string {
 		return nil
 	}
 	return links
+}
+
+// replyMusicV1 looks each link up and replies to m with the official YouTube
+// links found, one per line, letting Discord embed them. Nothing found,
+// nothing posted.
+func (b *Bot) replyMusicV1(channel snowflake.ID, m discord.Message, links []string) {
+	ctx, cancel := context.WithTimeout(context.Background(), MusicBudget)
+	defer cancel()
+	var found []string
+	for _, l := range links {
+		r, err := b.music.Resolver.Resolve(ctx, l)
+		if err != nil {
+			slog.Warn("music: lookup", logging.KeyErr, err)
+			continue
+		}
+		if r.Found && !slices.Contains(found, r.YouTube.URL) {
+			found = append(found, r.YouTube.URL)
+		}
+	}
+	if len(found) == 0 {
+		return
+	}
+	id := m.ID
+	reply := discord.MessageCreate{
+		Content:          strings.Join(found, "\n"),
+		MessageReference: &discord.MessageReference{MessageID: &id, ChannelID: &channel},
+		AllowedMentions:  &discord.AllowedMentions{Parse: []discord.AllowedMentionType{}},
+		Flags:            discord.MessageFlagSuppressNotifications,
+	}
+	if _, err := b.api.CreateMessage(channel, reply); err != nil {
+		slog.Warn("music: reply", logging.KeyErr, err)
+	}
 }
 
 // replyMusic looks each link up and replies to m once per track with an

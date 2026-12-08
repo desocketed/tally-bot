@@ -53,7 +53,8 @@ func (f *fakeSpotify) Search(_ context.Context, k music.SpotifyKey, _ music.Trac
 
 func (f *fakeSpotify) Forget() { f.forgot++ }
 
-const allowed, elsewhere = snowflake.ID(10), snowflake.ID(11)
+// allowed is a beta channel, plain a music channel outside the beta list.
+const allowed, elsewhere, plain = snowflake.ID(10), snowflake.ID(11), snowflake.ID(12)
 
 func found(key string, from music.Service, yt string, links map[music.Service]string) music.Result {
 	return music.Result{Key: key, From: from, Track: music.Track{Title: "T", Artist: "A"},
@@ -93,7 +94,7 @@ func musicBotWith(t *testing.T) (*Bot, *fakeAPI, *fakeSpotify) {
 		t.Fatal(err)
 	}
 	sp := &fakeSpotify{}
-	b.EnableMusic(Music{Resolver: tracks, Spotify: sp, Prefs: prefs, Keys: keys}, allowed)
+	b.EnableMusic(Music{Resolver: tracks, Spotify: sp, Prefs: prefs, Keys: keys, Beta: []snowflake.ID{allowed}}, plain)
 	return b, api, sp
 }
 
@@ -139,6 +140,54 @@ func TestMusicLinksGate(t *testing.T) {
 	}
 }
 
+func TestMusicBetaChannelsCountAsMusic(t *testing.T) {
+	b := newBot(t, &fakeAPI{})
+	b.EnableMusic(Music{Resolver: tracks, Beta: []snowflake.ID{allowed}})
+	if got := b.musicLinks(allowed, msg(1, "https://open.spotify.com/track/a")); len(got) != 1 {
+		t.Errorf("beta-only channel: %v", got)
+	}
+}
+
+func TestReplyMusicPlainOutsideBeta(t *testing.T) {
+	b, api := musicBot(t)
+	if got := b.musicLinks(plain, msg(1, "https://open.spotify.com/track/a")); len(got) != 1 {
+		t.Fatalf("plain music channel: %v", got)
+	}
+	if b.inBeta(plain) || !b.inBeta(allowed) {
+		t.Fatal("beta membership wrong")
+	}
+	b.replyMusicV1(plain, msg(7, ""), []string{"https://open.spotify.com/track/a", "https://tidal.com/track/1",
+		"https://open.spotify.com/track/broken", "https://deezer.com/track/2"})
+	if len(api.sent) != 1 {
+		t.Fatalf("%d messages, want one", len(api.sent))
+	}
+	s := api.sent[0]
+	if s.channel != plain || s.msg.Content != "https://www.youtube.com/watch?v=A\nhttps://www.youtube.com/watch?v=B" {
+		t.Errorf("sent %q to %v", s.msg.Content, s.channel)
+	}
+	if len(s.msg.Components) != 0 {
+		t.Error("the plain reply has components")
+	}
+	if r := s.msg.MessageReference; r == nil || *r.MessageID != 7 {
+		t.Error("not a reply to the message")
+	}
+}
+
+func TestMusicInteractionsOnlyInBeta(t *testing.T) {
+	b, _ := musicBot(t)
+	var got []discord.MessageCreate
+	reply := func(m discord.MessageCreate) error { got = append(got, m); return nil }
+	for _, ch := range []snowflake.ID{plain, elsewhere} {
+		if b.musicHere(ch, reply) {
+			t.Errorf("channel %v let through", ch)
+		}
+	}
+	if len(got) != 2 || !got[0].Flags.Has(discord.MessageFlagEphemeral) ||
+		!strings.Contains(got[0].Content, "beta feature") {
+		t.Errorf("answers %v", got)
+	}
+}
+
 func TestMusicHere(t *testing.T) {
 	b, _ := musicBot(t)
 	var got []discord.MessageCreate
@@ -149,7 +198,7 @@ func TestMusicHere(t *testing.T) {
 	if b.musicHere(elsewhere, reply) || len(got) != 1 {
 		t.Fatal("other channel let through")
 	}
-	if got[0].Content != "Music lives in <#10>." || !got[0].Flags.Has(discord.MessageFlagEphemeral) {
+	if got[0].Content != "This is a beta feature, not available in this channel." || !got[0].Flags.Has(discord.MessageFlagEphemeral) {
 		t.Errorf("answer %q", got[0].Content)
 	}
 }

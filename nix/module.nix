@@ -40,6 +40,12 @@ in
       example = [ "123456789012345678" ];
       description = "Channel or thread IDs where music links are answered; empty means nowhere.";
     };
+    musicBetaChannels = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "123456789012345678" ];
+      description = "Channel or thread IDs that get the v2 music reply and buttons; they count as music channels.";
+    };
     command = lib.mkOption {
       type = lib.types.strMatching "[a-z0-9_-]+( [a-z0-9_-]+)?";
       default = "ping";
@@ -85,6 +91,7 @@ in
         ++ lib.optionals cfg.music.enable [
           "PING_GROUPS_MUSIC=1"
           "PING_GROUPS_MUSIC_CHANNELS=${lib.concatStringsSep "," cfg.musicChannels}"
+          "PING_GROUPS_MUSIC_BETA_CHANNELS=${lib.concatStringsSep "," cfg.musicBetaChannels}"
         ]
         ++ lib.optionals cfg.suggest.enable [
           "PING_GROUPS_SUGGEST=1"

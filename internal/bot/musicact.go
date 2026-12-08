@@ -17,15 +17,16 @@ import (
 // isMusicID reports whether a custom_id belongs to the music feature.
 func isMusicID(id string) bool { return strings.HasPrefix(id, musicPrefix) }
 
-// musicHere reports whether music acts in channel; elsewhere it answers
-// ephemerally where music lives and returns false.
+// musicHere reports whether the music interactions act in channel, which
+// only beta channels allow; elsewhere it answers ephemerally and returns
+// false.
 func (b *Bot) musicHere(channel snowflake.ID, reply func(discord.MessageCreate) error) bool {
-	if b.music != nil && b.listed(b.music.only, channel) {
+	if b.inBeta(channel) {
 		return true
 	}
 	text := "Music is off."
 	if b.music != nil {
-		text = "Music lives in " + discord.ChannelMention(b.music.only[0]) + "."
+		text = "This is a beta feature, not available in this channel."
 	}
 	if err := reply(ephemeral(text)); err != nil {
 		slog.Warn("music: answer outside music channels", logging.KeyErr, err)
