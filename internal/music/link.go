@@ -12,7 +12,7 @@ import (
 const MaxLinks = 3
 
 // Find returns the Spotify, Apple Music, Tidal, Deezer and SoundCloud track
-// or album links in text, in order, without duplicates and at most MaxLinks.
+// links in text (albums and playlists are skipped), in order, without duplicates and at most MaxLinks.
 // YouTube links are never returned. Each whitespace-separated word is parsed
 // as a URL on its own; markdown and angle brackets around it are ignored.
 func Find(text string) []string {
@@ -52,15 +52,31 @@ func classify(raw string) (string, bool) {
 		if len(seg) > 0 && strings.HasPrefix(seg[0], "intl-") {
 			seg = seg[1:]
 		}
-		ok = len(seg) >= 2 && (seg[0] == "track" || seg[0] == "album")
+		ok = len(seg) >= 2 && seg[0] == "track"
 	case "music.apple.com":
-		ok = has("album", "song")
+		ok = AppleTrackID(u) != ""
 	case "tidal.com", "listen.tidal.com", "deezer.com":
-		ok = has("track", "album")
+		ok = has("track")
 	case "soundcloud.com", "m.soundcloud.com":
-		ok = len(seg) >= 2 && !slices.Contains(soundcloudReserved, seg[0])
+		ok = len(seg) == 2 && !slices.Contains(soundcloudReserved, seg[0])
 	}
 	return u.String(), ok
+}
+
+// AppleTrackID is the song id of an Apple Music song link: the ?i= of an
+// album link, or the last part of a /song/ link. Empty for anything else.
+func AppleTrackID(u *url.URL) string {
+	seg := strings.FieldsFunc(u.Path, func(r rune) bool { return r == '/' })
+	id := u.Query().Get("i")
+	if slices.Contains(seg, "song") && len(seg) > 0 {
+		id = seg[len(seg)-1]
+	} else if !slices.Contains(seg, "album") {
+		return ""
+	}
+	if id == "" || strings.Trim(id, "0123456789") != "" {
+		return ""
+	}
+	return id
 }
 
 // soundcloudReserved are first path segments that are pages, not artists.
