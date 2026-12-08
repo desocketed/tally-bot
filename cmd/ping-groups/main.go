@@ -119,7 +119,7 @@ func run(path string) error {
 	slog.Info("running")
 	wd.Touch()
 	go wd.Run(ctx, client.Gateway)
-	go keepPresence(ctx, client, cfg.PresenceFile, cfg.DenyFile)
+	go keepPresence(ctx, client, wd, cfg.PresenceFile, cfg.DenyFile)
 	tick := time.NewTicker(sweepEvery)
 	defer tick.Stop()
 	for {
@@ -139,8 +139,11 @@ func run(path string) error {
 
 // keepPresence sets the bot's custom status now and every presence.Every,
 // sending only when the text changed. The file's text is used only when a deny
-// list loaded, so an unreadable list can never let a name through.
-func keepPresence(ctx context.Context, client *bot.Client, file, denyFile string) {
+// list loaded, so an unreadable list can never let a name through. disgo
+// accepts a send on a dead connection that still reports Ready, so nothing is
+// sent (or logged as set) while the watchdog sees the gateway as quiet; the
+// text is sent once it is live again.
+func keepPresence(ctx context.Context, client *bot.Client, wd *watchdog.Watchdog, file, denyFile string) {
 	loc, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		slog.Warn("presence: no time zone, using UTC", logging.KeyErr, err)
@@ -167,7 +170,11 @@ func keepPresence(ctx context.Context, client *bot.Client, file, denyFile string
 			c, err = presence.Choose(file, deny, now, loc)
 			tr.Observe(c, err, now)
 		}
-		if c.Text != last {
+		switch {
+		case c.Text == last:
+		case !wd.Healthy():
+			slog.Warn("presence: not sent, gateway quiet", "quiet", wd.Quiet().Round(time.Second))
+		default:
 			if err := client.SetPresence(ctx, gateway.WithCustomActivity(c.Text)); err != nil {
 				slog.Warn("presence: not set", logging.KeyErr, err)
 			} else {
