@@ -256,6 +256,14 @@ func (b *Bot) UseHook(send hook.Sender) {
 	b.hook, b.limiter, b.botWatch = send, hook.NewLimiter(), hook.NewBotWatch()
 }
 
+// KeepBotAlarms persists the bot-conversation alarm times in path.
+func (b *Bot) KeepBotAlarms(path string) error {
+	if b.botWatch == nil {
+		return nil
+	}
+	return b.botWatch.Keep(path, b.clock.Now())
+}
+
 // hookEvent classifies m, posted in channel, for the hook: nothing while the
 // hook is off or outside its channels, or when m does not address self.
 func (b *Bot) hookEvent(channel snowflake.ID, m discord.Message, self snowflake.ID) (hook.Event, bool) {

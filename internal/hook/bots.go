@@ -1,7 +1,12 @@
 package hook
 
 import (
+	"encoding/json"
 	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -50,6 +55,7 @@ type BotWatch struct {
 	msgs   map[snowflake.ID][]botMsg // other bots' recent messages per channel
 	own    map[snowflake.ID]time.Time
 	alarms map[snowflake.ID]time.Time
+	path   string // where alarm times persist; empty keeps them in memory only
 }
 
 func NewBotWatch() *BotWatch {
@@ -57,6 +63,58 @@ func NewBotWatch() *BotWatch {
 		msgs:   map[snowflake.ID][]botMsg{},
 		own:    map[snowflake.ID]time.Time{},
 		alarms: map[snowflake.ID]time.Time{},
+	}
+}
+
+// Keep persists the last alarm time per channel in path, so a restart does not
+// alarm again within BotCooldown. A missing file starts empty; a broken one is
+// an error.
+func (w *BotWatch) Keep(path string, now time.Time) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.path = path
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var m map[string]int64
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return fmt.Errorf("bot alarms %s: %w", path, err)
+	}
+	for k, sec := range m {
+		id, err := strconv.ParseUint(k, 10, 64)
+		if err != nil {
+			continue
+		}
+		if t := time.Unix(sec, 0); now.Sub(t) < BotCooldown {
+			w.alarms[snowflake.ID(id)] = t
+		}
+	}
+	return nil
+}
+
+// save writes the alarm times; the caller holds mu.
+func (w *BotWatch) save() {
+	if w.path == "" {
+		return
+	}
+	m := map[string]int64{}
+	for c, t := range w.alarms {
+		m[c.String()] = t.Unix()
+	}
+	raw, _ := json.Marshal(m)
+	err := os.MkdirAll(filepath.Dir(w.path), 0o755)
+	if err == nil {
+		tmp := w.path + ".tmp"
+		if err = os.WriteFile(tmp, raw, 0o600); err == nil {
+			err = os.Rename(tmp, w.path)
+		}
+	}
+	if err != nil {
+		slog.Warn("hook: bot alarm times not saved", "err", err)
 	}
 }
 
@@ -91,6 +149,7 @@ func (w *BotWatch) Bot(channel, message, author snowflake.ID, now time.Time) (Bo
 		authors[m.author] = true
 	}
 	w.alarms[channel] = now
+	w.save()
 	return BotConversation{Channel: channel, LastMessage: message, Bots: len(authors)}, true
 }
 

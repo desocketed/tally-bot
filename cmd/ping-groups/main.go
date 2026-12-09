@@ -105,6 +105,9 @@ func run(path string) error {
 	b.SetCommand(cfg.CommandPath)
 	if to := os.Getenv("PING_GROUPS_HOOK_TO"); to != "" {
 		b.UseHook(hook.Bus(to))
+		if err := b.KeepBotAlarms(filepath.Join(filepath.Dir(cfg.DataPath), "bot-alarms.json")); err != nil {
+			return err
+		}
 		slog.Info("mention hook wired", "to", to)
 	}
 
