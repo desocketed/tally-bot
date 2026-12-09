@@ -52,7 +52,8 @@ re-register; Discord can take a moment to show the change.
 Every feature is a module: `ping-groups`, `music`, `hook` (mention hook) and
 `suggestions`. A rules file says where each one is on. It is required: point
 `rules_file` (or `PING_GROUPS_RULES`; on NixOS `services.ping-groups.rulesFile`)
-at it.
+at it. The file is re-read every few seconds: an edit takes effect without a
+restart, and an invalid edit is logged as a warning and the old rules stay.
 
 ```toml
 [server.123456789012345678]      # a whole server

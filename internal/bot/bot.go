@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -80,7 +81,7 @@ type Bot struct {
 
 	parent ParentOf // nil: threads count only by their own id
 
-	rules  *rules.Rules // nil: the Restrict and Enable lists decide
+	rules  atomic.Pointer[rules.Rules] // nil: the Restrict and Enable lists decide; swapped live by ReplaceRules
 	locate Locate
 }
 

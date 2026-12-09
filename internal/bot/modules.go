@@ -46,11 +46,16 @@ type Locate func(channel snowflake.ID) (rules.Place, bool)
 
 // SetRules makes the rules, rather than the Restrict and Enable lists, decide
 // where each module acts. Where a channel cannot be located every module is off.
-func (b *Bot) SetRules(r *rules.Rules, locate Locate) { b.rules, b.locate = r, locate }
+func (b *Bot) SetRules(r *rules.Rules, locate Locate) { b.rules.Store(r); b.locate = locate }
+
+// ReplaceRules swaps in new rules while the bot runs; the locator stays. It is
+// safe to call concurrently with message handling.
+func (b *Bot) ReplaceRules(r *rules.Rules) { b.rules.Store(r) }
 
 // modeIn is how module mod acts in channel.
 func (b *Bot) modeIn(mod rules.Module, channel snowflake.ID) rules.Mode {
-	if b.rules == nil {
+	r := b.rules.Load()
+	if r == nil {
 		return b.listMode(mod, channel)
 	}
 	if b.locate == nil {
@@ -60,7 +65,7 @@ func (b *Bot) modeIn(mod rules.Module, channel snowflake.ID) rules.Mode {
 	if !ok {
 		return rules.Off
 	}
-	return b.rules.Mode(mod, p)
+	return r.Mode(mod, p)
 }
 
 // listMode is the mode the channel lists give, used when there are no rules.

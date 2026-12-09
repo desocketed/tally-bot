@@ -45,6 +45,9 @@ func main() {
 	}
 }
 
+// rulesPoll is how often the rules file is checked for edits.
+const rulesPoll = 3 * time.Second
+
 func run(path string) error {
 	cfg, err := config.Load(path)
 	if err != nil {
@@ -135,6 +138,15 @@ func run(path string) error {
 	}
 
 	logRules(rl, b.Modules())
+	wctx, stopWatch := context.WithCancel(context.Background())
+	defer stopWatch()
+	go rules.Watch(wctx, cfg.RulesFile, rulesPoll, func(r *rules.Rules) {
+		b.ReplaceRules(r)
+		slog.Info("rules file changed, new rules in force", "file", cfg.RulesFile)
+		logRules(r, b.Modules())
+	}, func(err error) {
+		slog.Warn("rules file changed but is invalid, keeping the old rules", "file", cfg.RulesFile, logging.KeyErr, err)
+	})
 
 	if err := handler.SyncCommands(client, cfg.CommandPath.Commands(), nil); err != nil {
 		return err
