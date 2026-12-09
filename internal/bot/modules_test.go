@@ -1,8 +1,12 @@
 package bot
 
 import (
+	"errors"
 	"testing"
+	"time"
 
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"ping-groups/internal/rules"
@@ -61,5 +65,60 @@ music = "stable"
 	}
 	if got := len(b.Modules()); got != len(rules.Modules) {
 		t.Errorf("%d modules, want %d", got, len(rules.Modules))
+	}
+}
+
+type noCache struct{}
+
+func (noCache) GuildThread(snowflake.ID) (discord.GuildThread, bool) {
+	return discord.GuildThread{}, false
+}
+func (noCache) Channel(snowflake.ID) (discord.GuildChannel, bool) { return nil, false }
+
+type countAPI struct {
+	calls int
+	ch    discord.Channel
+	err   error
+}
+
+func (a *countAPI) GetChannel(snowflake.ID, ...rest.RequestOpt) (discord.Channel, error) {
+	a.calls++
+	return a.ch, a.err
+}
+
+func TestPlacesNegativeCache(t *testing.T) {
+	now := time.Unix(1000, 0)
+	clock := func() time.Time { return now }
+	tests := []struct {
+		name string
+		api  *countAPI
+	}{
+		{"rest error", &countAPI{err: errors.New("down")}},
+		{"dm", &countAPI{ch: discord.DMChannel{}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			now = time.Unix(1000, 0)
+			loc := places(noCache{}, tt.api, clock, time.Minute, 2)
+			for range 4 {
+				if _, ok := loc(5); ok {
+					t.Fatal("located")
+				}
+			}
+			if tt.api.calls != 1 {
+				t.Fatalf("calls within ttl = %d, want 1", tt.api.calls)
+			}
+			now = now.Add(time.Minute)
+			loc(5)
+			if tt.api.calls != 2 {
+				t.Fatalf("calls after ttl = %d, want 2", tt.api.calls)
+			}
+			loc(6)
+			loc(7)
+			loc(8)
+			if tt.api.calls != 5 {
+				t.Fatalf("calls = %d, want 5", tt.api.calls)
+			}
+		})
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
@@ -87,9 +88,38 @@ func (b *Bot) listMode(mod rules.Module, channel snowflake.ID) rules.Mode {
 
 // Places locates channels through the gateway cache, then over REST,
 // remembering REST answers (a channel never changes server or parent).
+//
+// A channel that cannot be located (a failed lookup, or a DM) is remembered
+// for a short while too, so it costs one REST call per TTL, not one per call.
 func Places(cache ChannelCache, api ChannelGetter) Locate {
+	return places(cache, api, time.Now, missTTL, missMax)
+}
+
+const (
+	missTTL = 5 * time.Minute
+	missMax = 1024
+)
+
+func places(cache ChannelCache, api ChannelGetter, now func() time.Time, ttl time.Duration, max int) Locate {
 	var mu sync.Mutex
 	known := map[snowflake.ID]rules.Place{}
+	missed := map[snowflake.ID]time.Time{} // when the miss expires
+	miss := func(channel snowflake.ID) {
+		mu.Lock()
+		defer mu.Unlock()
+		t := now()
+		if len(missed) >= max {
+			for c, exp := range missed {
+				if !exp.After(t) {
+					delete(missed, c)
+				}
+			}
+		}
+		if len(missed) >= max {
+			clear(missed)
+		}
+		missed[channel] = t.Add(ttl)
+	}
 	return func(channel snowflake.ID) (rules.Place, bool) {
 		if t, ok := cache.GuildThread(channel); ok && t.ParentID() != nil {
 			return rules.Place{Guild: t.GuildID(), Channel: channel, Parent: *t.ParentID()}, true
@@ -99,17 +129,27 @@ func Places(cache ChannelCache, api ChannelGetter) Locate {
 		}
 		mu.Lock()
 		p, seen := known[channel]
+		exp, missing := missed[channel]
+		if missing && !exp.After(now()) {
+			delete(missed, channel)
+			missing = false
+		}
 		mu.Unlock()
 		if seen {
 			return p, true
 		}
+		if missing {
+			return rules.Place{}, false
+		}
 		ch, err := api.GetChannel(channel)
 		if err != nil {
 			slog.Warn("look up channel", logging.KeyErr, err)
+			miss(channel)
 			return rules.Place{}, false
 		}
 		gc, ok := ch.(discord.GuildChannel)
 		if !ok {
+			miss(channel)
 			return rules.Place{}, false
 		}
 		p = rules.Place{Guild: gc.GuildID(), Channel: channel}
