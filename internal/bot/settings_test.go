@@ -3,9 +3,11 @@ package bot
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
 
 	"ping-groups/internal/rules"
 )
@@ -94,6 +96,35 @@ func settingsBot(t *testing.T, file string) (*Bot, string) {
 	b.SetRules(r, nil)
 	b.SetRulesFile(path)
 	return b, path
+}
+
+func TestLaunchPanel(t *testing.T) {
+	b, _ := settingsBot(t, "[server.1]\nping-groups = \"on\"\n")
+	where := map[snowflake.ID]rules.Place{
+		10: {Guild: 1, Channel: 10},
+		11: {Guild: 1, Channel: 11, Parent: 10},
+	}
+	b.locate = func(c snowflake.ID) (rules.Place, bool) { p, ok := where[c]; return p, ok }
+
+	m := b.launchPanel(manageServer, 10)
+	if m.Flags&discord.MessageFlagEphemeral == 0 || len(m.Components) == 0 || !strings.Contains(m.Content, "this channel") {
+		t.Errorf("channel panel: %+v", m)
+	}
+	if m := b.launchPanel(manageChannels, 11); len(m.Components) == 0 || !strings.Contains(m.Content, "this thread") {
+		t.Errorf("thread panel: %q", m.Content)
+	}
+	for name, m := range map[string]discord.MessageCreate{
+		"no permission": b.launchPanel(0, 10),
+		"unknown place": b.launchPanel(manageServer, 99),
+	} {
+		if len(m.Components) != 0 || m.Flags&discord.MessageFlagEphemeral == 0 || m.Content == "" {
+			t.Errorf("%s: want a private refusal, got %+v", name, m)
+		}
+	}
+	b.rulesPath = ""
+	if m := b.launchPanel(manageServer, 10); len(m.Components) != 0 {
+		t.Error("panel shown with settings off")
+	}
 }
 
 func TestChangeWritesFileAndSwapsRules(t *testing.T) {

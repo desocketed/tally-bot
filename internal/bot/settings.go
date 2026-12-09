@@ -310,3 +310,36 @@ func (b *Bot) onSettings(e *events.ComponentInteractionCreate) {
 		slog.Warn("settings: show the panel", logging.KeyErr, err)
 	}
 }
+
+// launchPanel is the answer to the Launch button: the settings panel for the
+// channel the button was pressed in, shown only to the member who pressed it.
+// perms are the member's, as Discord resolved them for the interaction.
+func (b *Bot) launchPanel(perms discord.Permissions, channel snowflake.ID) discord.MessageCreate {
+	if b.rulesPath == "" || b.locate == nil {
+		return ephemeral("Settings are not available.")
+	}
+	if !canEdit(scopeChannel, perms) {
+		return ephemeral("Settings are for members who can manage this channel or server.")
+	}
+	p, ok := b.locate(channel)
+	if !ok {
+		return ephemeral("I cannot tell where this is, so I cannot change settings here.")
+	}
+	scope := scopeChannel
+	if p.Parent != 0 {
+		scope = scopeThread
+	}
+	content, rows := panelFor(b.rules.Load(), p, scope)
+	return discord.MessageCreate{Content: content, Components: rows, Flags: discord.MessageFlagEphemeral}
+}
+
+// onLaunch answers the primary entry point command with the settings panel.
+func (b *Bot) onLaunch(e *events.ApplicationCommandInteractionCreate) {
+	var perms discord.Permissions
+	if m := e.Member(); m != nil {
+		perms = m.Permissions
+	}
+	if err := e.CreateMessage(b.launchPanel(perms, e.Channel().ID())); err != nil {
+		slog.Warn("launch: show the panel", logging.KeyErr, err)
+	}
+}

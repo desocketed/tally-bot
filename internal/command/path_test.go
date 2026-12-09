@@ -2,10 +2,30 @@ package command
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/disgoorg/disgo/discord"
 )
+
+func TestEntryPointPayload(t *testing.T) {
+	raw, err := json.Marshal(EntryPoint())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"type": float64(4), "name": "launch", "handler": float64(1),
+		"contexts":                   []any{float64(0)},
+		"default_member_permissions": "32", // Manage Server
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("payload %s", raw)
+	}
+}
 
 func TestParsePath(t *testing.T) {
 	for in, want := range map[string]Path{

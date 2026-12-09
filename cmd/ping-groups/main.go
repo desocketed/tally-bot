@@ -23,6 +23,7 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 
+	"ping-groups/internal/command"
 	"ping-groups/internal/config"
 	"ping-groups/internal/group"
 	"ping-groups/internal/logging"
@@ -162,7 +163,7 @@ func run(path string) error {
 		slog.Warn("rules file changed but is invalid, keeping the old rules", "file", cfg.RulesFile, logging.KeyErr, err)
 	})
 
-	if err := handler.SyncCommands(client, cfg.CommandPath.Commands(), nil); err != nil {
+	if err := syncCommands(client, cfg.CommandPath); err != nil {
 		return err
 	}
 	recover.Run(st, client.Rest, scheduler.Real.Now(),
@@ -196,6 +197,20 @@ func run(path string) error {
 
 // selfFromToken is the bot's user id, the first dot-separated part of its
 // token in base64; 0 when the token has another shape.
+// syncCommands registers the global commands: the create command and the
+// launch entry point. The entry point is not essential, so when Discord
+// refuses the set (the error is logged in full) the create command is
+// registered alone and the bot still starts.
+func syncCommands(client *bot.Client, path command.Path) error {
+	all := append(path.Commands(), command.EntryPoint())
+	err := handler.SyncCommands(client, all, nil)
+	if err == nil {
+		return nil
+	}
+	slog.Warn("launch entry point not registered, registering without it", logging.KeyErr, err)
+	return handler.SyncCommands(client, path.Commands(), nil)
+}
+
 func selfFromToken(token string) snowflake.ID {
 	first, _, _ := strings.Cut(token, ".")
 	raw, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(first, "="))

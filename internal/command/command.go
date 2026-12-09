@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
 	"ping-groups/internal/group"
@@ -63,6 +64,21 @@ func (p Path) Commands() []discord.ApplicationCommandCreate {
 		Contexts:    []discord.InteractionContextType{discord.InteractionContextTypeGuild},
 		Options:     []discord.ApplicationCommandOption{opt},
 	}}
+}
+
+// EntryPointName is the name of the app's launch command.
+const EntryPointName = "launch"
+
+// EntryPoint is the primary entry point command: the Launch button on the
+// bot's profile and in the App Launcher. The app handles it itself, in guilds
+// only, for members who can manage the server.
+func EntryPoint() discord.EntryPointCommandCreate {
+	return discord.EntryPointCommandCreate{
+		Name:                     EntryPointName,
+		DefaultMemberPermissions: omit.NewPtr(discord.PermissionManageGuild),
+		Contexts:                 []discord.InteractionContextType{discord.InteractionContextTypeGuild},
+		Handler:                  discord.EntryPointCommandHandlerTypeAppHandler,
+	}
 }
 
 // Matches reports whether d is this path's create command.

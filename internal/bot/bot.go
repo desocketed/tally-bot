@@ -339,6 +339,10 @@ func (b *Bot) prefill(channel snowflake.ID) *command.Prefill {
 // OnCommand answers /ping create with the create modal, prefilled when
 // suggestions are on and the model answers in time.
 func (b *Bot) OnCommand(e *events.ApplicationCommandInteractionCreate) {
+	if e.Data.Type() == discord.ApplicationCommandTypePrimaryEntryPoint {
+		b.onLaunch(e)
+		return
+	}
 	if !b.gate(e.Channel().ID(), e.CreateMessage) {
 		return
 	}
