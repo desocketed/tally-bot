@@ -3,18 +3,21 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/disgoorg/disgo"
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/cache"
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/handler"
@@ -90,8 +93,11 @@ func run(path string) error {
 		// Any gateway event, heartbeat ACKs included, shows the gateway is alive.
 		bot.WithEventListenerFunc(func(bot.Event) { wd.Touch() }),
 		bot.WithGatewayConfigOpts(gwOpts...),
-		// Permission checks read the cache: channels, roles and members.
-		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagGuilds|cache.FlagChannels|cache.FlagRoles|cache.FlagMembers)),
+		// Permission checks read the cache: channels, roles and the bot's own
+		// member. Other members are not kept, so the cache does not grow with
+		// every author seen.
+		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagGuilds|cache.FlagChannels|cache.FlagRoles|cache.FlagMembers),
+			cache.WithMemberCachePolicy(onlyMember(selfFromToken(cfg.Token)))),
 		bot.WithEventListenerFunc(func(e *events.GuildMessageCreate) { b.OnMessage(e) }),
 		bot.WithEventListenerFunc(func(e *events.ApplicationCommandInteractionCreate) { b.OnCommand(e) }),
 		bot.WithEventListenerFunc(func(e *events.ComponentInteractionCreate) { b.OnComponent(e) }),
@@ -186,6 +192,26 @@ func run(path string) error {
 			b.Sweep(client.ID(), guilds...)
 		}
 	}
+}
+
+// selfFromToken is the bot's user id, the first dot-separated part of its
+// token in base64; 0 when the token has another shape.
+func selfFromToken(token string) snowflake.ID {
+	first, _, _ := strings.Cut(token, ".")
+	raw, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(first, "="))
+	if err != nil {
+		return 0
+	}
+	id, err := snowflake.Parse(string(raw))
+	if err != nil {
+		return 0
+	}
+	return id
+}
+
+// onlyMember is a cache policy that keeps just the member with user id self.
+func onlyMember(self snowflake.ID) cache.Policy[discord.Member] {
+	return func(m discord.Member) bool { return m.User.ID == self }
 }
 
 // logRules says at startup what is on where: each module's state, then every
