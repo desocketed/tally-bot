@@ -10,8 +10,9 @@ ExecStart=%h/.local/share/ping-groups/bin/ping-groups -config %h/.config/ping-gr
 Environment=CREDENTIALS_DIRECTORY=%h/.config/ping-groups
 # Slash command name (default ping); two words, like "name group", nest it.
 #Environment=PING_GROUPS_COMMAND=ping
-# Test mode: uncomment to limit the bot to these channel/thread IDs.
-#Environment=PING_GROUPS_ALLOWED_CHANNELS=123456789012345678
+# Required: which module is on where (see README, "Rules"). Without rules
+# every module is off.
+Environment=PING_GROUPS_RULES=%h/.config/ping-groups/rules.toml
 # Suggestions (see README): uncomment, and put the API key in
 # ~/.config/ping-groups/anthropic-key (mode 0600). messages and daily_cap
 # default to 25 and 50; set them with PING_GROUPS_SUGGEST_MESSAGES/_DAILY_CAP.

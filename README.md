@@ -36,7 +36,7 @@ select. When the group ends the role is deleted and the card greys out.
 The service stays off until `/etc/ping-groups/token` exists (mode 0600, root);
 creating the file starts it. State lives in `/var/lib/ping-groups/state.json`.
 An optional `/etc/ping-groups/config.toml` takes `log_level`, `token_file`,
-`data_path`, `command`, `allowed_channels` (see Test mode) and `[suggest]` (see
+`data_path`, `command`, `rules_file` (see Rules) and `[suggest]` (see
 Suggestions).
 
 ## Command name
@@ -47,22 +47,36 @@ bot, set `command` in the config (or `PING_GROUPS_COMMAND`; on NixOS
 words, like `name group`, register `/name group create`. Restart the bot to
 re-register; Discord can take a moment to show the change.
 
-## Test mode
+## Rules
 
-`allowed_channels` limits ping groups (and suggestions) to the listed channel or
-thread IDs; empty (the default) means every channel. Music links and the
-mention hook have their own lists. Slash commands, buttons and modals anywhere
-else get an ephemeral "only available in the test thread" answer and change
-nothing. Groups are only created, and their cards posted, where the command
-ran, so they stay inside the list.
+Every feature is a module: `ping-groups`, `music`, `hook` (mention hook) and
+`suggestions`. A rules file says where each one is on. It is required: point
+`rules_file` (or `PING_GROUPS_RULES`; on NixOS `services.ping-groups.rulesFile`)
+at it.
 
 ```toml
-allowed_channels = ["123456789012345678"]
+[server.123456789012345678]      # a whole server
+ping-groups = "on"
+music = "stable"
+
+[channel.223456789012345678]     # a channel or a thread
+music = "beta"
+hook = "on"
 ```
 
-On NixOS set `services.ping-groups.allowedChannels = [ "..." ];` instead; for
-the user unit set `PING_GROUPS_ALLOWED_CHANNELS=id1,id2` (an `Environment=`
-line). Restart the bot afterwards.
+Modes are `"on"`/`"off"`, and for `music` `"stable"`/`"beta"`/`"off"` (beta is
+the service-link row, Mine and key forms below; stable is the plain YouTube
+reply). The most specific rule wins: a channel rule beats its server's, a
+thread's own rule beats its parent channel's, and a thread with none inherits
+its parent's. A rule only speaks for the module it names. Anything with no
+rule is off, so a new server starts with every module off. An unknown module,
+mode or ID refuses to start. Slash commands, buttons and modals where
+`ping-groups` is off get an ephemeral "only available in the test thread"
+answer and change nothing. The log lists what is on where at startup. Restart
+the bot after editing the file.
+
+To get a thread ID: Discord Settings, Advanced, enable Developer Mode; then
+right-click the thread, Copy Thread ID.
 
 To get a thread ID: Discord Settings, Advanced, enable Developer Mode; then
 right-click the thread, Copy Thread ID. Commands are global slash commands and
@@ -72,9 +86,8 @@ Messages in Threads there, and public threads need nothing else.
 ## Mention hook (optional)
 
 With `PING_GROUPS_HOOK_TO` set, mentions of the bot and replies to it are
-forwarded (ids only) to that target, but only from the `hook_channels` (or
-`PING_GROUPS_HOOK_CHANNELS=id1,id2`). With `hook_channels` empty the hook stays
-off; `allowed_channels` does not affect it. Each goes out as a
+forwarded (ids only) to that target, but only where the rules turn `hook` on.
+Each goes out as a
 `discord-mention` alarm; music service requests (below) go to the same target
 as `music-request` alarms.
 
@@ -89,12 +102,11 @@ in memory.
 
 With `music = true` (or `PING_GROUPS_MUSIC=1`; on NixOS
 `services.ping-groups.music.enable`), a Spotify, Apple Music, Tidal, Deezer or
-SoundCloud track link posted in one of the `music_channels` (or
-`PING_GROUPS_MUSIC_CHANNELS=id1,id2`; on NixOS `services.ping-groups.musicChannels`) gets a reply,
+SoundCloud track link posted where the rules turn `music` on gets a reply,
 without a ping, holding the track's official YouTube video
 (`https://www.youtube.com/watch?v=…`), which Discord embeds as a player.
-Albums, playlists and YouTube links are ignored. With `music_channels` empty
-the feature stays off; `allowed_channels` does not affect it.
+Albums, playlists and YouTube links are ignored. With no `music` rule the
+feature stays off.
 
 No API keys: the title and artist come from the link's service (Spotify and
 Tidal page meta tags, the iTunes Lookup API, the Deezer API, SoundCloud
@@ -104,14 +116,9 @@ the top three are checked and one is posted only if the title matches (case,
 punctuation and remaster or edit tails aside, and not a live, remix or other
 version the original is not) and the main artist matches. When unsure, the
 bot says nothing. One lookup runs at a time, 6 s apart, cached for a day.
-A thread under a listed channel counts as listed (this holds for
-`hook_channels` too).
 
 The service-link buttons, "🎧 Mine" and the Spotify key form below are a beta
-(v2). Only channels or threads in `music_beta_channels` (or
-`PING_GROUPS_MUSIC_BETA_CHANNELS=id1,id2`; on NixOS
-`services.ping-groups.musicBetaChannels`) get them; they count as music
-channels even when not in `music_channels`. Every other music channel gets the
+(v2). Only where the rules set `music = "beta"` do they appear. Every other music channel gets the
 plain reply above: the YouTube link alone, no buttons. Music buttons, selects
 and forms used outside the beta channels answer ephemerally that this is a
 beta feature. Both lists are logged at startup.
@@ -152,7 +159,7 @@ as a `music-request` alarm with the requester, the channel and the name cut
 to letters, digits, spaces and `.-+` (40 characters at most); the note is
 never forwarded or logged. Each user may send 3 requests in 24 hours, and a
 service already requested by anyone is not requested again. Without the hook
-(`PING_GROUPS_HOOK_TO` and `hook_channels`) requests are only stored. Once a
+(`PING_GROUPS_HOOK_TO` and a `hook` rule) requests are only stored. Once a
 requested service is supported but still needs a developer key, its
 requester's next "🎧 Mine" answers, once, that it is supported and offers
 "Add key".

@@ -6,90 +6,23 @@ import (
 	"testing"
 )
 
-func TestAllowedChannels(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("CREDENTIALS_DIRECTORY", dir)
-	t.Setenv("STATE_DIRECTORY", dir)
-	_ = os.WriteFile(filepath.Join(dir, "token"), []byte("secret\n"), 0o600)
-	cfg := filepath.Join(dir, "c.toml")
-	_ = os.WriteFile(cfg, []byte("allowed_channels = [\"123\", \"456\"]\n"), 0o600)
-	c, err := Load(cfg)
-	if err != nil || len(c.Allowed) != 2 || c.Allowed[1] != 456 {
-		t.Fatalf("toml: %+v, %v", c, err)
-	}
-	t.Setenv("PING_GROUPS_ALLOWED_CHANNELS", "7, 8")
-	if c, err = Load(filepath.Join(dir, "none.toml")); err != nil || len(c.Allowed) != 2 || c.Allowed[0] != 7 {
-		t.Fatalf("env: %+v, %v", c, err)
-	}
-	t.Setenv("PING_GROUPS_ALLOWED_CHANNELS", "oops")
-	if _, err = Load(filepath.Join(dir, "none.toml")); err == nil {
-		t.Fatal("bad ID accepted")
-	}
-}
-
-func TestMusicBetaChannels(t *testing.T) {
+func TestRulesFile(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CREDENTIALS_DIRECTORY", dir)
 	t.Setenv("STATE_DIRECTORY", dir)
 	_ = os.WriteFile(filepath.Join(dir, "token"), []byte("secret\n"), 0o600)
 	none := filepath.Join(dir, "none.toml")
-	t.Setenv("PING_GROUPS_MUSIC_BETA_CHANNELS", "7, 8")
-	c, err := Load(none)
-	if err != nil || len(c.MusicBetaIDs) != 2 || c.MusicBetaIDs[1] != 8 || len(c.MusicIDs) != 0 {
-		t.Errorf("env: %v %v", c, err)
-	}
-	t.Setenv("PING_GROUPS_MUSIC_BETA_CHANNELS", "oops")
-	if _, err := Load(none); err == nil {
-		t.Error("bad beta id accepted")
-	}
-}
-
-func TestMusicChannels(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("CREDENTIALS_DIRECTORY", dir)
-	t.Setenv("STATE_DIRECTORY", dir)
-	_ = os.WriteFile(filepath.Join(dir, "token"), []byte("secret\n"), 0o600)
-	none := filepath.Join(dir, "none.toml")
-	if c, err := Load(none); err != nil || len(c.MusicIDs) != 0 || len(c.Allowed) != 0 {
+	if c, err := Load(none); err != nil || c.RulesFile != "" {
 		t.Fatalf("empty by default: %+v, %v", c, err)
 	}
-	cfg := filepath.Join(dir, "c.toml")
-	_ = os.WriteFile(cfg, []byte("music_channels = [\"5\", \"6\"]\n"), 0o600)
-	c, err := Load(cfg)
-	if err != nil || len(c.MusicIDs) != 2 || c.MusicIDs[1] != 6 || len(c.Allowed) != 0 {
-		t.Fatalf("toml: %+v, %v", c, err)
-	}
-	t.Setenv("PING_GROUPS_MUSIC_CHANNELS", "7, 8")
-	if c, err = Load(none); err != nil || len(c.MusicIDs) != 2 || c.MusicIDs[0] != 7 {
+	t.Setenv("PING_GROUPS_RULES", "/r.toml")
+	if c, err := Load(none); err != nil || c.RulesFile != "/r.toml" {
 		t.Fatalf("env: %+v, %v", c, err)
 	}
-	t.Setenv("PING_GROUPS_MUSIC_CHANNELS", "oops")
-	if _, err = Load(none); err == nil {
-		t.Fatal("bad ID accepted")
-	}
-}
-
-func TestHookChannels(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("CREDENTIALS_DIRECTORY", dir)
-	t.Setenv("STATE_DIRECTORY", dir)
-	_ = os.WriteFile(filepath.Join(dir, "token"), []byte("secret\n"), 0o600)
-	none := filepath.Join(dir, "none.toml")
-	if c, err := Load(none); err != nil || len(c.HookIDs) != 0 {
-		t.Fatalf("empty by default: %+v, %v", c, err)
-	}
 	cfg := filepath.Join(dir, "c.toml")
-	_ = os.WriteFile(cfg, []byte("hook_channels = [\"5\"]\n"), 0o600)
-	if c, err := Load(cfg); err != nil || len(c.HookIDs) != 1 || c.HookIDs[0] != 5 {
+	_ = os.WriteFile(cfg, []byte("rules_file = \"/x.toml\"\n"), 0o600)
+	if c, err := Load(cfg); err != nil || c.RulesFile != "/x.toml" {
 		t.Fatalf("toml: %+v, %v", c, err)
-	}
-	t.Setenv("PING_GROUPS_HOOK_CHANNELS", "7, 8")
-	if c, err := Load(none); err != nil || len(c.HookIDs) != 2 || c.HookIDs[1] != 8 {
-		t.Fatalf("env: %+v, %v", c, err)
-	}
-	t.Setenv("PING_GROUPS_HOOK_CHANNELS", "oops")
-	if _, err := Load(none); err == nil {
-		t.Fatal("bad ID accepted")
 	}
 }
 

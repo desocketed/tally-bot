@@ -47,7 +47,7 @@ const musicSeenFor = time.Hour
 
 type musicLinks struct {
 	Music
-	only []snowflake.ID // channels music acts in, beta ones included; never empty
+	only []snowflake.ID // channels music acts in, beta ones included (lists only, not rules)
 	beta []snowflake.ID // channels that get the v2 reply
 	mu   sync.Mutex
 	seen map[snowflake.ID]time.Time
@@ -63,7 +63,13 @@ func (b *Bot) EnableMusic(m Music, channels ...snowflake.ID) {
 		b.music = nil
 		return
 	}
-	b.music = &musicLinks{Music: m, only: only, beta: m.Beta, seen: map[snowflake.ID]time.Time{}}
+	b.UseMusic(m)
+	b.music.only = only
+}
+
+// UseMusic wires music up and leaves where it acts to the rules (SetRules).
+func (b *Bot) UseMusic(m Music) {
+	b.music = &musicLinks{Music: m, beta: m.Beta, seen: map[snowflake.ID]time.Time{}}
 }
 
 // inBeta reports whether channel gets the v2 reply and interactions.

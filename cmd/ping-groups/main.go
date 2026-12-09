@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"log/slog"
 	"os"
@@ -24,6 +25,7 @@ import (
 	"ping-groups/internal/music"
 	"ping-groups/internal/presence"
 	"ping-groups/internal/recover"
+	"ping-groups/internal/rules"
 	"ping-groups/internal/scheduler"
 	"ping-groups/internal/session"
 	"ping-groups/internal/store"
@@ -49,6 +51,13 @@ func run(path string) error {
 		return err
 	}
 	logging.Setup(cfg.LogLevel)
+	if cfg.RulesFile == "" {
+		return errors.New("no rules file: set rules_file or $PING_GROUPS_RULES (without rules every module is off)")
+	}
+	rl, err := rules.Load(cfg.RulesFile)
+	if err != nil {
+		return err
+	}
 	st, err := store.Open(cfg.DataPath)
 	if err != nil {
 		return err
@@ -89,26 +98,16 @@ func run(path string) error {
 	}
 	defer client.Close(context.Background())
 	b = pg.New(client.Rest, st, scheduler.Real)
-	b.Restrict(cfg.Allowed...)
-	b.SetParents(pg.Parents(client.Caches, client.Rest))
+	b.SetRules(rl, pg.Places(client.Caches, client.Rest))
 	b.SetCommand(cfg.CommandPath)
 	if to := os.Getenv("PING_GROUPS_HOOK_TO"); to != "" {
-		if len(cfg.HookIDs) == 0 {
-			slog.Warn("mention hook stays off: it needs hook_channels")
-		} else {
-			b.EnableHook(hook.Bus(to), cfg.HookIDs...)
-			slog.Info("mention hook on", "to", to, "channels", cfg.HookChannels)
-		}
-	}
-	if len(cfg.Allowed) > 0 {
-		slog.Info("ping groups and suggestions restricted to channels", "channels", cfg.AllowedChannels)
-	} else {
-		slog.Info("ping groups and suggestions allowed in every channel")
+		b.UseHook(hook.Bus(to))
+		slog.Info("mention hook wired", "to", to)
 	}
 
 	switch {
-	case cfg.Music && len(cfg.MusicIDs)+len(cfg.MusicBetaIDs) == 0:
-		slog.Warn("music links stay off: they need music_channels")
+	case cfg.Music && !rl.Uses(rules.Music):
+		slog.Warn("music links stay off: no rule turns music on")
 	case cfg.Music:
 		dir := filepath.Dir(cfg.DataPath)
 		prefs, err := music.OpenPrefs(filepath.Join(dir, "music-prefs.json"))
@@ -123,9 +122,9 @@ func run(path string) error {
 		if err != nil {
 			return err
 		}
-		b.EnableMusic(pg.Music{Resolver: music.NewClient(), Keyed: music.NewKeyedClients(),
-			Prefs: prefs, Keys: keys, Requests: requests, Beta: cfg.MusicBetaIDs}, cfg.MusicIDs...)
-		slog.Info("music links on", "channels", cfg.MusicChannels, "beta_channels", cfg.MusicBetaChannels)
+		b.UseMusic(pg.Music{Resolver: music.NewClient(), Keyed: music.NewKeyedClients(),
+			Prefs: prefs, Keys: keys, Requests: requests})
+		slog.Info("music wired")
 	}
 
 	if s := cfg.Suggest; s.Enabled {
@@ -134,6 +133,8 @@ func run(path string) error {
 		b.EnableSuggest(sg, suggest.NewBuffer(s.Messages), s.Messages)
 		slog.Info("suggestions on", "messages", s.Messages, "daily_cap", s.DailyCap)
 	}
+
+	logRules(rl, b.Modules())
 
 	if err := handler.SyncCommands(client, cfg.CommandPath.Commands(), nil); err != nil {
 		return err
@@ -164,6 +165,25 @@ func run(path string) error {
 			}
 			b.Sweep(client.ID(), guilds...)
 		}
+	}
+}
+
+// logRules says at startup what is on where: each module's state, then every
+// scope that has a rule. A module the rules turn on but that lacks what it
+// needs is flagged, since it will stay off.
+func logRules(rl *rules.Rules, mods []pg.Module) {
+	for _, m := range mods {
+		switch {
+		case !rl.Uses(m.Name()):
+			slog.Info("module off everywhere", "module", m.Name())
+		case !m.Wired():
+			slog.Warn("module has rules but is not wired up, so stays off", "module", m.Name())
+		default:
+			slog.Info("module on", "module", m.Name())
+		}
+	}
+	for _, line := range rl.Describe() {
+		slog.Info("rule " + line)
 	}
 }
 

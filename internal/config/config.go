@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-	"github.com/disgoorg/snowflake/v2"
 
 	"ping-groups/internal/command"
 )
@@ -22,26 +21,9 @@ type Config struct {
 	DataPath  string `toml:"data_path"`  // default $STATE_DIRECTORY/state.json
 	LogLevel  string `toml:"log_level"`  // debug|info|warn|error
 
-	// AllowedChannels limits the bot to these channel or thread IDs (test
-	// mode); empty means everywhere. Default $PING_GROUPS_ALLOWED_CHANNELS,
-	// comma separated.
-	AllowedChannels []string       `toml:"allowed_channels"`
-	Allowed         []snowflake.ID `toml:"-"` // AllowedChannels, parsed
-
-	// MusicChannels is where music links are answered; empty means nowhere.
-	// Default $PING_GROUPS_MUSIC_CHANNELS, comma separated.
-	MusicChannels []string       `toml:"music_channels"`
-	MusicIDs      []snowflake.ID `toml:"-"` // MusicChannels, parsed
-	// MusicBetaChannels get the v2 music reply and interactions; they count
-	// as music channels. Default $PING_GROUPS_MUSIC_BETA_CHANNELS.
-	MusicBetaChannels []string       `toml:"music_beta_channels"`
-	MusicBetaIDs      []snowflake.ID `toml:"-"` // MusicBetaChannels, parsed
-
-	// HookChannels is where mentions of the bot are forwarded to the manager
-	// (when $PING_GROUPS_HOOK_TO is set); empty means nowhere. Default
-	// $PING_GROUPS_HOOK_CHANNELS, comma separated.
-	HookChannels []string       `toml:"hook_channels"`
-	HookIDs      []snowflake.ID `toml:"-"` // HookChannels, parsed
+	// RulesFile says which module is on where (see package rules). Required:
+	// without rules every module would be off. Default $PING_GROUPS_RULES.
+	RulesFile string `toml:"rules_file"`
 
 	// Command is the slash command's name: "name", or "name group" to nest
 	// create under a subcommand group. Default $PING_GROUPS_COMMAND, else "ping".
@@ -50,9 +32,8 @@ type Config struct {
 
 	Suggest Suggest `toml:"suggest"`
 
-	// Music answers music links in MusicChannels with the track's official
-	// YouTube video; it needs the Message Content intent and does nothing
-	// while MusicChannels is empty. Default $PING_GROUPS_MUSIC=1.
+	// Music lets the music module run at all (it needs the Message Content
+	// intent); the rules say where. Default $PING_GROUPS_MUSIC=1.
 	Music bool `toml:"music"`
 
 	// PresenceFile is the optional JSON file supplying the bot's status text;
@@ -83,6 +64,7 @@ func Load(path string) (*Config, error) {
 		TokenFile: filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), "token"),
 		DataPath:  filepath.Join(os.Getenv("STATE_DIRECTORY"), "state.json"),
 		LogLevel:  cmp.Or(os.Getenv("PING_GROUPS_LOG_LEVEL"), "info"),
+		RulesFile: os.Getenv("PING_GROUPS_RULES"),
 		Command:   cmp.Or(os.Getenv("PING_GROUPS_COMMAND"), command.DefaultName),
 
 		PresenceFile: filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), "presence.json"),
@@ -95,34 +77,10 @@ func Load(path string) (*Config, error) {
 		DailyCap: envInt("PING_GROUPS_SUGGEST_DAILY_CAP", 50),
 		KeyFile:  filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), "anthropic-key"),
 	}
-	if env := strings.TrimSpace(os.Getenv("PING_GROUPS_ALLOWED_CHANNELS")); env != "" {
-		c.AllowedChannels = strings.Split(env, ",")
-	}
-	if env := strings.TrimSpace(os.Getenv("PING_GROUPS_MUSIC_CHANNELS")); env != "" {
-		c.MusicChannels = strings.Split(env, ",")
-	}
-	if env := strings.TrimSpace(os.Getenv("PING_GROUPS_MUSIC_BETA_CHANNELS")); env != "" {
-		c.MusicBetaChannels = strings.Split(env, ",")
-	}
-	if env := strings.TrimSpace(os.Getenv("PING_GROUPS_HOOK_CHANNELS")); env != "" {
-		c.HookChannels = strings.Split(env, ",")
-	}
 	if _, err := toml.DecodeFile(path, c); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	var err error
-	if c.Allowed, err = parseIDs("allowed_channels", c.AllowedChannels); err != nil {
-		return nil, err
-	}
-	if c.MusicIDs, err = parseIDs("music_channels", c.MusicChannels); err != nil {
-		return nil, err
-	}
-	if c.MusicBetaIDs, err = parseIDs("music_beta_channels", c.MusicBetaChannels); err != nil {
-		return nil, err
-	}
-	if c.HookIDs, err = parseIDs("hook_channels", c.HookChannels); err != nil {
-		return nil, err
-	}
 	if c.CommandPath, err = command.ParsePath(c.Command); err != nil {
 		return nil, fmt.Errorf("command %q: %w", c.Command, err)
 	}
@@ -138,18 +96,6 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	return c, nil
-}
-
-func parseIDs(name string, in []string) ([]snowflake.ID, error) {
-	var ids []snowflake.ID
-	for _, s := range in {
-		id, err := snowflake.Parse(strings.TrimSpace(s))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %q is not a channel ID", name, s)
-		}
-		ids = append(ids, id)
-	}
-	return ids, nil
 }
 
 var ErrKey = errors.New("anthropic key file is empty")

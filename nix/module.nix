@@ -28,23 +28,10 @@ in
       default = "info";
       description = "Log level.";
     };
-    allowedChannels = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [ ];
-      example = [ "123456789012345678" ];
-      description = "Channel or thread IDs the bot is limited to (test mode); empty means everywhere.";
-    };
-    musicChannels = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [ ];
-      example = [ "123456789012345678" ];
-      description = "Channel or thread IDs where music links are answered; empty means nowhere.";
-    };
-    musicBetaChannels = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [ ];
-      example = [ "123456789012345678" ];
-      description = "Channel or thread IDs that get the v2 music reply and buttons; they count as music channels.";
+    rulesFile = lib.mkOption {
+      type = lib.types.path;
+      example = "/etc/ping-groups/rules.toml";
+      description = "Rules file saying which module is on where (see the README); without rules every module is off.";
     };
     command = lib.mkOption {
       type = lib.types.strMatching "[a-z0-9_-]+( [a-z0-9_-]+)?";
@@ -52,7 +39,7 @@ in
       example = "name group";
       description = "Slash command name; two words register the first with the second as a subcommand group.";
     };
-    music.enable = lib.mkEnableOption "replies with the official YouTube video for music links in musicChannels (needs the Message Content intent)";
+    music.enable = lib.mkEnableOption "replies with the official YouTube video for music links where the rules turn music on (needs the Message Content intent)";
     suggest = {
       enable = lib.mkEnableOption "model-suggested defaults in the create modal (needs the Message Content intent and ${keyFile})";
       messages = lib.mkOption {
@@ -86,12 +73,10 @@ in
         Environment = [
           "PING_GROUPS_LOG_LEVEL=${cfg.logLevel}"
           "PING_GROUPS_COMMAND=${cfg.command}"
-          "PING_GROUPS_ALLOWED_CHANNELS=${lib.concatStringsSep "," cfg.allowedChannels}"
+          "PING_GROUPS_RULES=${cfg.rulesFile}"
         ]
         ++ lib.optionals cfg.music.enable [
           "PING_GROUPS_MUSIC=1"
-          "PING_GROUPS_MUSIC_CHANNELS=${lib.concatStringsSep "," cfg.musicChannels}"
-          "PING_GROUPS_MUSIC_BETA_CHANNELS=${lib.concatStringsSep "," cfg.musicBetaChannels}"
         ]
         ++ lib.optionals cfg.suggest.enable [
           "PING_GROUPS_SUGGEST=1"

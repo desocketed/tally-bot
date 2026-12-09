@@ -245,7 +245,14 @@ func (b *Bot) EnableHook(send hook.Sender, channels ...snowflake.ID) {
 		b.hook = nil
 		return
 	}
-	b.hook, b.hookOnly, b.limiter, b.botWatch = send, channels, hook.NewLimiter(), hook.NewBotWatch()
+	b.UseHook(send)
+	b.hookOnly = channels
+}
+
+// UseHook wires the mention hook up and leaves where it acts to the rules
+// (SetRules).
+func (b *Bot) UseHook(send hook.Sender) {
+	b.hook, b.limiter, b.botWatch = send, hook.NewLimiter(), hook.NewBotWatch()
 }
 
 // hookEvent classifies m, posted in channel, for the hook: nothing while the
