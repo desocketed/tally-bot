@@ -1,6 +1,8 @@
-# ping-groups
+# tally-bot
 
-A Discord bot for short-lived ping groups. `/ping create` opens a form (name,
+A Discord bot made of feature modules (`ping-groups`, `music`, `hook`,
+`suggestions`; see Rules). The `ping-groups` module makes short-lived ping
+groups. `/ping create` opens a form (name,
 description, duration, slots); the bot makes a non-mentionable role with no
 permissions, named `⏳ <name>`, and posts a card with Join, Leave, Ping now, End and a reminder
 select. When the group ends the role is deleted and the card greys out.
@@ -26,24 +28,29 @@ select. When the group ends the role is deleted and the card greys out.
 
 ```nix
 {
-  inputs.ping-groups.url = "github:desocketed/ping-groups";
+  inputs.tally-bot.url = "github:desocketed/tally-bot";
   # in a module:
-  imports = [ inputs.ping-groups.nixosModules.default ];
-  services.ping-groups.enable = true;
+  imports = [ inputs.tally-bot.nixosModules.default ];
+  services.tally-bot.enable = true;
 }
 ```
 
-The service stays off until `/etc/ping-groups/token` exists (mode 0600, root);
-creating the file starts it. State lives in `/var/lib/ping-groups/state.json`.
-An optional `/etc/ping-groups/config.toml` takes `log_level`, `token_file`,
+The old `services.ping-groups.*` options still work and are renamed to
+`services.tally-bot.*` with a warning. The old `PING_GROUPS_*` environment
+variables are still read as a fallback (each use logs a warning) and will be
+dropped.
+
+The service stays off until `/etc/tally-bot/token` exists (mode 0600, root);
+creating the file starts it. State lives in `/var/lib/tally-bot/state.json`.
+An optional `/etc/tally-bot/config.toml` takes `log_level`, `token_file`,
 `data_path`, `command`, `rules_file` (see Rules) and `[suggest]` (see
 Suggestions).
 
 ## Command name
 
 The slash command is `/ping create` by default. If that collides with another
-bot, set `command` in the config (or `PING_GROUPS_COMMAND`; on NixOS
-`services.ping-groups.command`) to another name, giving `/<name> create`. Two
+bot, set `command` in the config (or `TALLY_BOT_COMMAND`; on NixOS
+`services.tally-bot.command`) to another name, giving `/<name> create`. Two
 words, like `name group`, register `/name group create`. Restart the bot to
 re-register; Discord can take a moment to show the change.
 
@@ -51,7 +58,7 @@ re-register; Discord can take a moment to show the change.
 
 Every feature is a module: `ping-groups`, `music`, `hook` (mention hook) and
 `suggestions`. A rules file says where each one is on. It is required: point
-`rules_file` (or `PING_GROUPS_RULES`; on NixOS `services.ping-groups.rulesFile`)
+`rules_file` (or `TALLY_BOT_RULES`; on NixOS `services.tally-bot.rulesFile`)
 at it. The file is re-read every few seconds: an edit takes effect without a
 restart, and an invalid edit is logged as a warning and the old rules stay.
 
@@ -101,7 +108,7 @@ Messages in Threads there, and public threads need nothing else.
 
 ## Mention hook (optional)
 
-With `PING_GROUPS_HOOK_TO` set, mentions of the bot and replies to it are
+With `TALLY_BOT_HOOK_TO` set, mentions of the bot and replies to it are
 forwarded (ids only) to that target, but only where the rules turn `hook` on.
 Each goes out as a
 `discord-mention` alarm; music service requests (below) go to the same target
@@ -116,8 +123,8 @@ in memory.
 
 ## Music links (optional, off by default)
 
-With `music = true` (or `PING_GROUPS_MUSIC=1`; on NixOS
-`services.ping-groups.music.enable`), a Spotify, Apple Music, Tidal, Deezer or
+With `music = true` (or `TALLY_BOT_MUSIC=1`; on NixOS
+`services.tally-bot.music.enable`), a Spotify, Apple Music, Tidal, Deezer or
 SoundCloud track link posted where the rules turn `music` on gets a reply,
 without a ping, holding the track's official YouTube video
 (`https://www.youtube.com/watch?v=…`), which Discord embeds as a player.
@@ -175,7 +182,7 @@ as a `music-request` alarm with the requester, the channel and the name cut
 to letters, digits, spaces and `.-+` (40 characters at most); the note is
 never forwarded or logged. Each user may send 3 requests in 24 hours, and a
 service already requested by anyone is not requested again. Without the hook
-(`PING_GROUPS_HOOK_TO` and a `hook` rule) requests are only stored. Once a
+(`TALLY_BOT_HOOK_TO` and a `hook` rule) requests are only stored. Once a
 requested service is supported but still needs a developer key, its
 requester's next "🎧 Mine" answers, once, that it is supported and offers
 "Add key".
@@ -209,11 +216,11 @@ messages = 25    # recent messages kept per channel, 1-100
 daily_cap = 50   # model calls per UTC day; over it the plain form opens
 ```
 
-On NixOS: `services.ping-groups.suggest = { enable = true; messages = 25; dailyCap = 50; };`
-and put the Anthropic API key in `/etc/ping-groups/anthropic-key` (mode 0600,
+On NixOS: `services.tally-bot.suggest = { enable = true; messages = 25; dailyCap = 50; };`
+and put the Anthropic API key in `/etc/tally-bot/anthropic-key` (mode 0600,
 root), next to the token, read from `$CREDENTIALS_DIRECTORY/anthropic-key`
-(`key_file` overrides). For the user unit uncomment `PING_GROUPS_SUGGEST=1`
-and create `~/.config/ping-groups/anthropic-key`.
+(`key_file` overrides). For the user unit uncomment `TALLY_BOT_SUGGEST=1`
+and create `~/.config/tally-bot/anthropic-key`.
 
 Enable the **Message Content** privileged intent: discord.com/developers,
 your application, Bot, Privileged Gateway Intents, Message Content Intent.
@@ -241,18 +248,18 @@ them off it stays Guilds-only and the intent can stay off.
 As a systemd user service (units in `contrib/systemd-user/`):
 
 ```sh
-nix build github:desocketed/ping-groups -o ~/.local/share/ping-groups  # also a GC root
+nix build github:desocketed/tally-bot -o ~/.local/share/tally-bot  # also a GC root
 mkdir -p ~/.config/systemd/user
-cp contrib/systemd-user/ping-groups.* ~/.config/systemd/user/
+cp contrib/systemd-user/tally-bot.* ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now ping-groups.path ping-groups.service
+systemctl --user enable --now tally-bot.path tally-bot.service
 loginctl enable-linger "$USER"  # keep it running after logout
 ```
 
-It stays off until `~/.config/ping-groups/token` exists (mode 0600); creating
-the file starts it. State lives in `~/.local/state/ping-groups/state.json`;
-`~/.config/ping-groups/config.toml` is optional, as above. Rerun `nix build`
-and `systemctl --user restart ping-groups` to update.
+It stays off until `~/.config/tally-bot/token` exists (mode 0600); creating
+the file starts it. State lives in `~/.local/state/tally-bot/state.json`;
+`~/.config/tally-bot/config.toml` is optional, as above. Rerun `nix build`
+and `systemctl --user restart tally-bot` to update.
 
 ## Development
 

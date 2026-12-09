@@ -1,0 +1,6 @@
+# Starts tally-bot.service once the token file appears.
+[Path]
+PathExists=%h/.config/tally-bot/token
+
+[Install]
+WantedBy=default.target

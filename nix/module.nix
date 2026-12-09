@@ -6,17 +6,21 @@ self:
   ...
 }:
 let
-  cfg = config.services.ping-groups;
-  tokenFile = "/etc/ping-groups/token";
-  keyFile = "/etc/ping-groups/anthropic-key";
+  cfg = config.services.tally-bot;
+  tokenFile = "/etc/tally-bot/token";
+  keyFile = "/etc/tally-bot/anthropic-key";
 in
 {
-  options.services.ping-groups = {
-    enable = lib.mkEnableOption "the ping groups Discord bot";
+  imports = [
+    (lib.mkRenamedOptionModule [ "services" "ping-groups" ] [ "services" "tally-bot" ])
+  ];
+
+  options.services.tally-bot = {
+    enable = lib.mkEnableOption "the Tally Discord bot";
     package = lib.mkOption {
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      description = "The ping-groups package.";
+      description = "The tally-bot package.";
     };
     logLevel = lib.mkOption {
       type = lib.types.enum [
@@ -30,7 +34,7 @@ in
     };
     rulesFile = lib.mkOption {
       type = lib.types.path;
-      example = "/etc/ping-groups/rules.toml";
+      example = "/etc/tally-bot/rules.toml";
       description = "Rules file saying which module is on where (see the README); without rules every module is off.";
     };
     command = lib.mkOption {
@@ -57,38 +61,38 @@ in
 
   config = lib.mkIf cfg.enable {
     # The bot only runs once the token exists; dropping it in starts it.
-    systemd.paths.ping-groups = {
+    systemd.paths.tally-bot = {
       wantedBy = [ "multi-user.target" ];
       pathConfig.PathExists = tokenFile;
     };
 
-    systemd.services.ping-groups = {
-      description = "Ping groups Discord bot";
+    systemd.services.tally-bot = {
+      description = "Tally Discord bot";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       wantedBy = [ "multi-user.target" ];
       unitConfig.ConditionPathExists = tokenFile;
       serviceConfig = {
-        ExecStart = "${lib.getExe cfg.package} -config /etc/ping-groups/config.toml";
+        ExecStart = "${lib.getExe cfg.package} -config /etc/tally-bot/config.toml";
         Environment = [
-          "PING_GROUPS_LOG_LEVEL=${cfg.logLevel}"
-          "PING_GROUPS_COMMAND=${cfg.command}"
-          "PING_GROUPS_RULES=${cfg.rulesFile}"
+          "TALLY_BOT_LOG_LEVEL=${cfg.logLevel}"
+          "TALLY_BOT_COMMAND=${cfg.command}"
+          "TALLY_BOT_RULES=${cfg.rulesFile}"
         ]
         ++ lib.optionals cfg.music.enable [
-          "PING_GROUPS_MUSIC=1"
+          "TALLY_BOT_MUSIC=1"
         ]
         ++ lib.optionals cfg.suggest.enable [
-          "PING_GROUPS_SUGGEST=1"
-          "PING_GROUPS_SUGGEST_MESSAGES=${toString cfg.suggest.messages}"
-          "PING_GROUPS_SUGGEST_DAILY_CAP=${toString cfg.suggest.dailyCap}"
+          "TALLY_BOT_SUGGEST=1"
+          "TALLY_BOT_SUGGEST_MESSAGES=${toString cfg.suggest.messages}"
+          "TALLY_BOT_SUGGEST_DAILY_CAP=${toString cfg.suggest.dailyCap}"
         ];
         LoadCredential = [
           "token:${tokenFile}"
         ]
         ++ lib.optional cfg.suggest.enable "anthropic-key:${keyFile}";
         DynamicUser = true;
-        StateDirectory = "ping-groups";
+        StateDirectory = "tally-bot";
         Restart = "on-failure";
         RestartSec = 10;
 

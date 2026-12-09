@@ -1,6 +1,0 @@
-# Starts ping-groups.service once the token file appears.
-[Path]
-PathExists=%h/.config/ping-groups/token
-
-[Install]
-WantedBy=default.target

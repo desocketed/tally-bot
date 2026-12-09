@@ -1,0 +1,26 @@
+# User unit for running the bot without the NixOS module; see README.
+[Unit]
+Description=Tally Discord bot
+After=network-online.target
+ConditionPathExists=%h/.config/tally-bot/token
+
+[Service]
+ExecStart=%h/.local/share/tally-bot/bin/tally-bot -config %h/.config/tally-bot/config.toml
+# The bot reads $CREDENTIALS_DIRECTORY/token and $STATE_DIRECTORY/state.json.
+Environment=CREDENTIALS_DIRECTORY=%h/.config/tally-bot
+# Slash command name (default ping); two words, like "name group", nest it.
+#Environment=TALLY_BOT_COMMAND=ping
+# Required: which module is on where (see README, "Rules"). Without rules
+# every module is off.
+Environment=TALLY_BOT_RULES=%h/.config/tally-bot/rules.toml
+# Suggestions (see README): uncomment, and put the API key in
+# ~/.config/tally-bot/anthropic-key (mode 0600). messages and daily_cap
+# default to 25 and 50; set them with TALLY_BOT_SUGGEST_MESSAGES/_DAILY_CAP.
+#Environment=TALLY_BOT_SUGGEST=1
+StateDirectory=tally-bot
+Restart=on-failure
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=default.target
