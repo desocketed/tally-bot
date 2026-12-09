@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"ping-groups/internal/rules"
@@ -25,6 +26,53 @@ func (f fakeDir) MemberPerms(g, u snowflake.ID) (discord.Permissions, bool) {
 }
 
 const user = snowflake.ID(500)
+
+type fakeREST struct {
+	member *discord.Member
+	owner  snowflake.ID
+	roles  []discord.Role
+}
+
+func (f fakeREST) GetMember(g, u snowflake.ID, _ ...rest.RequestOpt) (*discord.Member, error) {
+	return f.member, nil
+}
+func (f fakeREST) GetGuild(g snowflake.ID, _ bool, _ ...rest.RequestOpt) (*discord.RestGuild, error) {
+	return &discord.RestGuild{Guild: discord.Guild{OwnerID: f.owner}}, nil
+}
+func (f fakeREST) GetRoles(g snowflake.ID, _ ...rest.RequestOpt) ([]discord.Role, error) {
+	return f.roles, nil
+}
+
+// emptyCache is a gateway cache that knows no guild, role or member.
+type emptyCache struct{ DirCache }
+
+func (emptyCache) Guild(snowflake.ID) (discord.CacheGuild, bool) { return discord.CacheGuild{}, false }
+
+func TestMemberPermsWithEmptyCache(t *testing.T) {
+	const g = snowflake.ID(7)
+	m := &discord.Member{User: discord.User{ID: user}, RoleIDs: []snowflake.ID{9}}
+	all := func(p discord.Permissions) bool { return p == discord.PermissionsAll }
+	cases := []struct {
+		name string
+		api  fakeREST
+		want func(discord.Permissions) bool
+	}{
+		{"owner without roles", fakeREST{member: &discord.Member{User: discord.User{ID: user}}, owner: user}, all},
+		{"administrator role", fakeREST{member: m, roles: []discord.Role{{ID: 9, Permissions: discord.PermissionAdministrator}}}, all},
+		{"role permissions add up", fakeREST{member: m, roles: []discord.Role{
+			{ID: g, Permissions: discord.PermissionViewChannel},
+			{ID: 9, Permissions: discord.PermissionManageChannels},
+		}}, func(p discord.Permissions) bool {
+			return p.Has(discord.PermissionManageChannels) && p.Has(discord.PermissionViewChannel) && !p.Has(discord.PermissionManageGuild)
+		}},
+	}
+	for _, c := range cases {
+		p, ok := CacheDirectory(emptyCache{}, c.api).MemberPerms(g, user)
+		if !ok || !c.want(p) {
+			t.Errorf("%s: perms %v ok %v", c.name, p, ok)
+		}
+	}
+}
 
 func launchBot(t *testing.T, d Directory) *Bot {
 	t.Helper()

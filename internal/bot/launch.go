@@ -88,7 +88,9 @@ func (b *Bot) manageable(user snowflake.ID) []GuildInfo {
 	}
 	var out []GuildInfo
 	for _, g := range b.dir.Guilds() {
-		if perms, ok := b.dir.MemberPerms(g.ID, user); ok && canEdit(scopeChannel, perms) {
+		perms, ok := b.dir.MemberPerms(g.ID, user)
+		slog.Debug("launch guild check", "guild", g.ID, "user", user, "found", ok, "perms", uint64(perms))
+		if ok && canEdit(scopeChannel, perms) {
 			out = append(out, g)
 		}
 	}
@@ -263,17 +265,20 @@ type DirCache interface {
 	ChannelsForGuild(guild snowflake.ID) iter.Seq[discord.GuildChannel]
 	Channel(channel snowflake.ID) (discord.GuildChannel, bool)
 	SelfMember(guild snowflake.ID) (discord.Member, bool)
-	MemberPermissions(member discord.Member) discord.Permissions
+	Guild(guild snowflake.ID) (discord.CacheGuild, bool)
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
 }
 
-// MemberGetter fetches a member over REST; the cache keeps only the bot's.
+// MemberGetter is the REST side of the directory: the cache keeps only the
+// bot's own member, and may lack a guild's owner or roles.
 type MemberGetter interface {
 	GetMember(guild, user snowflake.ID, opts ...rest.RequestOpt) (*discord.Member, error)
+	GetGuild(guild snowflake.ID, withCounts bool, opts ...rest.RequestOpt) (*discord.RestGuild, error)
+	GetRoles(guild snowflake.ID, opts ...rest.RequestOpt) ([]discord.Role, error)
 }
 
-// CacheDirectory answers from the gateway cache, with one REST call per
-// member lookup.
+// CacheDirectory answers from the gateway cache, with REST calls for the
+// member, and for the owner and roles when the cache lacks them.
 func CacheDirectory(c DirCache, api MemberGetter) Directory { return cacheDir{c, api} }
 
 type cacheDir struct {
@@ -286,16 +291,48 @@ func (d cacheDir) Guilds() []GuildInfo {
 	for g := range d.c.Guilds() {
 		out = append(out, GuildInfo{ID: g.ID, Name: g.Name})
 	}
+	slog.Debug("directory guilds", "count", len(out))
 	return out
 }
 
+// MemberPerms computes the member's server-wide permissions itself: the
+// owner and administrators hold everything, otherwise the @everyone role and
+// the member's roles add up. The owner id comes from the cache or REST, the
+// roles from REST, so an incomplete cache cannot read as "no permissions".
 func (d cacheDir) MemberPerms(guild, user snowflake.ID) (discord.Permissions, bool) {
 	m, err := d.api.GetMember(guild, user)
 	if err != nil || m == nil {
+		slog.Debug("directory member lookup failed", "guild", guild, "user", user, "err", err)
 		return 0, false
 	}
-	m.GuildID = guild
-	return d.c.MemberPermissions(*m), true
+	var owner snowflake.ID
+	if g, ok := d.c.Guild(guild); ok {
+		owner = g.OwnerID
+	} else if g, err := d.api.GetGuild(guild, false); err == nil && g != nil {
+		owner = g.OwnerID
+	} else {
+		slog.Debug("directory guild lookup failed", "guild", guild, "err", err)
+	}
+	if owner == user {
+		slog.Debug("directory perms", "guild", guild, "user", user, "owner", true)
+		return discord.PermissionsAll, true
+	}
+	roles, err := d.api.GetRoles(guild)
+	if err != nil {
+		slog.Debug("directory roles lookup failed", "guild", guild, "err", err)
+		return 0, false
+	}
+	var perms discord.Permissions
+	for _, r := range roles {
+		if r.ID == guild || slices.Contains(m.RoleIDs, r.ID) {
+			perms = perms.Add(r.Permissions)
+		}
+	}
+	if perms.Has(discord.PermissionAdministrator) {
+		perms = discord.PermissionsAll
+	}
+	slog.Debug("directory perms", "guild", guild, "user", user, "owner", false, "roles", len(m.RoleIDs), "perms", uint64(perms))
+	return perms, true
 }
 
 func (d cacheDir) Channels(guild snowflake.ID) []ChannelInfo {
