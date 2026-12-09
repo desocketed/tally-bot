@@ -73,8 +73,7 @@ its parent's. A rule only speaks for the module it names. Anything with no
 rule is off, so a new server starts with every module off. An unknown module,
 mode or ID refuses to start. Slash commands, buttons and modals where
 `ping-groups` is off get an ephemeral "only available in the test thread"
-answer and change nothing. The log lists what is on where at startup. Restart
-the bot after editing the file.
+answer and change nothing. The log lists what is on where at startup.
 
 A channel where the bot lacks View Channel or Send Messages (Send Messages in
 Threads, in a thread) is a hard off: every module is off there whatever the
@@ -94,9 +93,6 @@ and comments in it are not kept, so the rules file's directory must be
 writable by the bot. A rules file that does not parse is never overwritten.
 The panel works where every module is off, so a new server can be set up from
 its first channel.
-
-To get a thread ID: Discord Settings, Advanced, enable Developer Mode; then
-right-click the thread, Copy Thread ID.
 
 To get a thread ID: Discord Settings, Advanced, enable Developer Mode; then
 right-click the thread, Copy Thread ID. Commands are global slash commands and
