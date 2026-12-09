@@ -42,7 +42,8 @@ const (
 // On reports whether the module acts at all.
 func (m Mode) On() bool { return m != Off }
 
-func (m Mode) name(mod Module) string {
+// Name is the word the rules file uses for m on mod.
+func (m Mode) Name(mod Module) string {
 	switch {
 	case m == Off:
 		return "off"
@@ -54,7 +55,8 @@ func (m Mode) name(mod Module) string {
 	return "on"
 }
 
-func parseMode(mod Module, s string) (Mode, error) {
+// ParseMode reads the word of a rules file for mod.
+func ParseMode(mod Module, s string) (Mode, error) {
 	switch s {
 	case "off":
 		return Off, nil
@@ -145,7 +147,7 @@ func scope(kind string, in map[string]map[string]string) (map[snowflake.ID]setti
 			if !slices.Contains(Modules, mod) {
 				return nil, fmt.Errorf("%s.%s: unknown module %q", kind, k, name)
 			}
-			if s[mod], err = parseMode(mod, v); err != nil {
+			if s[mod], err = ParseMode(mod, v); err != nil {
 				return nil, fmt.Errorf("%s.%s: %w", kind, k, err)
 			}
 		}
@@ -205,7 +207,7 @@ func (r *Rules) Describe() []string {
 			var parts []string
 			for _, mod := range Modules {
 				if m, ok := k.set[id][mod]; ok {
-					parts = append(parts, string(mod)+"="+m.name(mod))
+					parts = append(parts, string(mod)+"="+m.Name(mod))
 				}
 			}
 			out = append(out, fmt.Sprintf("%s %d: %s", k.kind, id, strings.Join(parts, " ")))
