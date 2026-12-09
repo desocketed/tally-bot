@@ -84,7 +84,9 @@ type Bot struct {
 	rules  atomic.Pointer[rules.Rules] // nil: the Restrict and Enable lists decide; swapped live by ReplaceRules
 	locate Locate
 
-	perms Perms // nil: channel permissions are not checked
+	perms     Perms      // nil: channel permissions are not checked
+	rulesPath string     // "": the settings panel is off
+	editMu    sync.Mutex // one rules edit at a time
 }
 
 func New(api API, st *store.Store, clock scheduler.Clock) *Bot {
@@ -226,6 +228,7 @@ func (b *Bot) EnableSuggest(s Suggester, buf *suggest.Buffer, n int) {
 // OnMessage buffers a guild message for the next suggestion; text stays in memory.
 func (b *Bot) OnMessage(e *events.GuildMessageCreate) {
 	m := e.Message
+	b.maybeSettings(e)
 	b.forward(e)
 	b.watchBots(e)
 	if links := b.musicLinks(e.ChannelID, m); len(links) > 0 {
@@ -453,6 +456,10 @@ func (b *Bot) start(g *group.Group) error {
 
 // OnComponent handles the card's buttons and remind select.
 func (b *Bot) OnComponent(e *events.ComponentInteractionCreate) {
+	if isSettingsID(e.Data.CustomID()) { // settings work where every module is off
+		b.onSettings(e)
+		return
+	}
 	if isMusicID(e.Data.CustomID()) { // music has its own channel list
 		b.onMusicComponent(e)
 		return

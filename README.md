@@ -76,6 +76,25 @@ mode or ID refuses to start. Slash commands, buttons and modals where
 answer and change nothing. The log lists what is on where at startup. Restart
 the bot after editing the file.
 
+A channel where the bot lacks View Channel or Send Messages (Send Messages in
+Threads, in a thread) is a hard off: every module is off there whatever the
+rules say. This is read from the cached permissions, so it costs no request.
+
+### Settings panel
+
+A member with Manage Channels (channel or thread) or Manage Server (also the
+whole server) mentions the bot with just `settings`. The bot replies with an
+"Open settings" button; the button opens the panel as an ephemeral message,
+seen only by that member. It has a scope select (this channel, this thread,
+whole server) and one select per module (on/off, music stable/beta/off, and
+Inherit to drop the scope's own rule). Permissions are checked again on every
+interaction. A change rewrites the rules file atomically (temporary file in
+the same directory, then rename) and takes effect at once; the file is sorted
+and comments in it are not kept, so the rules file's directory must be
+writable by the bot. A rules file that does not parse is never overwritten.
+The panel works where every module is off, so a new server can be set up from
+its first channel.
+
 To get a thread ID: Discord Settings, Advanced, enable Developer Mode; then
 right-click the thread, Copy Thread ID.
 

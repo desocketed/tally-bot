@@ -106,6 +106,7 @@ func run(path string) error {
 	b = pg.New(client.Rest, st, scheduler.Real)
 	b.SetRules(rl, pg.Places(client.Caches, client.Rest))
 	b.SetPerms(pg.CachePerms(client.Caches))
+	b.SetRulesFile(cfg.RulesFile)
 	b.SetCommand(cfg.CommandPath)
 	if to := os.Getenv("PING_GROUPS_HOOK_TO"); to != "" {
 		b.UseHook(hook.Bus(to))
