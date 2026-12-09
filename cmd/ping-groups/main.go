@@ -196,8 +196,6 @@ func run(path string) error {
 	}
 }
 
-// selfFromToken is the bot's user id, the first dot-separated part of its
-// token in base64; 0 when the token has another shape.
 // syncCommands registers the global commands: the create command and the
 // launch entry point. The entry point is not essential, so when Discord
 // refuses the set (the error is logged in full) the create command is
@@ -212,6 +210,8 @@ func syncCommands(client *bot.Client, path command.Path) error {
 	return handler.SyncCommands(client, path.Commands(), nil)
 }
 
+// selfFromToken is the bot's user id, the first dot-separated part of its
+// token in base64; 0 when the token has another shape.
 func selfFromToken(token string) snowflake.ID {
 	first, _, _ := strings.Cut(token, ".")
 	raw, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(first, "="))
