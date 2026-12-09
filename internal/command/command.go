@@ -3,13 +3,13 @@ package command
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
-	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
 	"ping-groups/internal/group"
@@ -69,15 +69,41 @@ func (p Path) Commands() []discord.ApplicationCommandCreate {
 // EntryPointName is the name of the app's launch command.
 const EntryPointName = "launch"
 
+// entryPoint is the entry point command with the description disgo's create
+// type has no field for.
+type entryPoint struct {
+	discord.EntryPointCommandCreate
+	description string
+}
+
+func (c entryPoint) MarshalJSON() ([]byte, error) {
+	raw, err := json.Marshal(c.EntryPointCommandCreate)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	m["description"] = c.description
+	return json.Marshal(m)
+}
+
 // EntryPoint is the primary entry point command: the Launch button on the
-// bot's profile and in the App Launcher. The app handles it itself, in guilds
-// only, for members who can manage the server.
-func EntryPoint() discord.EntryPointCommandCreate {
-	return discord.EntryPointCommandCreate{
-		Name:                     EntryPointName,
-		DefaultMemberPermissions: omit.NewPtr(discord.PermissionManageGuild),
-		Contexts:                 []discord.InteractionContextType{discord.InteractionContextTypeGuild},
-		Handler:                  discord.EntryPointCommandHandlerTypeAppHandler,
+// bot's profile and in the App Launcher, in servers and in the bot's DM. The
+// app handles it itself and checks the member's permissions on every step, so
+// it sets no default member permissions (they would not apply in a DM).
+func EntryPoint() discord.ApplicationCommandCreate {
+	return entryPoint{
+		EntryPointCommandCreate: discord.EntryPointCommandCreate{
+			Name: EntryPointName,
+			Contexts: []discord.InteractionContextType{
+				discord.InteractionContextTypeGuild, discord.InteractionContextTypeBotDM},
+			IntegrationTypes: []discord.ApplicationIntegrationType{
+				discord.ApplicationIntegrationTypeGuildInstall, discord.ApplicationIntegrationTypeUserInstall},
+			Handler: discord.EntryPointCommandHandlerTypeAppHandler,
+		},
+		description: "Open Tally settings",
 	}
 }
 

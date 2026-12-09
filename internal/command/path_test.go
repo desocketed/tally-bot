@@ -19,8 +19,9 @@ func TestEntryPointPayload(t *testing.T) {
 	}
 	want := map[string]any{
 		"type": float64(4), "name": "launch", "handler": float64(1),
-		"contexts":                   []any{float64(0)},
-		"default_member_permissions": "32", // Manage Server
+		"description":       "Open Tally settings",
+		"contexts":          []any{float64(0), float64(1)},
+		"integration_types": []any{float64(0), float64(1)},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("payload %s", raw)
