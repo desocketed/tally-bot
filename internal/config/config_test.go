@@ -15,7 +15,7 @@ func TestRulesFile(t *testing.T) {
 	if c, err := Load(none); err != nil || c.RulesFile != "" {
 		t.Fatalf("empty by default: %+v, %v", c, err)
 	}
-	t.Setenv("PING_GROUPS_RULES", "/r.toml")
+	t.Setenv("TALLY_BOT_RULES", "/r.toml")
 	if c, err := Load(none); err != nil || c.RulesFile != "/r.toml" {
 		t.Fatalf("env: %+v, %v", c, err)
 	}
@@ -55,7 +55,7 @@ func TestLoad(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CREDENTIALS_DIRECTORY", dir)
 	t.Setenv("STATE_DIRECTORY", dir)
-	t.Setenv("PING_GROUPS_LOG_LEVEL", "debug")
+	t.Setenv("TALLY_BOT_LOG_LEVEL", "debug")
 	if _, err := Load(filepath.Join(dir, "none.toml")); err == nil {
 		t.Fatal("missing token accepted")
 	}

@@ -22,24 +22,24 @@ type Config struct {
 	LogLevel  string `toml:"log_level"`  // debug|info|warn|error
 
 	// RulesFile says which module is on where (see package rules). Required:
-	// without rules every module would be off. Default $PING_GROUPS_RULES.
+	// without rules every module would be off. Default $TALLY_BOT_RULES.
 	RulesFile string `toml:"rules_file"`
 
 	// Command is the slash command's name: "name", or "name group" to nest
-	// create under a subcommand group. Default $PING_GROUPS_COMMAND, else "ping".
+	// create under a subcommand group. Default $TALLY_BOT_COMMAND, else "ping".
 	Command     string       `toml:"command"`
 	CommandPath command.Path `toml:"-"` // Command, parsed
 
 	Suggest Suggest `toml:"suggest"`
 
 	// Music lets the music module run at all (it needs the Message Content
-	// intent); the rules say where. Default $PING_GROUPS_MUSIC=1.
+	// intent); the rules say where. Default $TALLY_BOT_MUSIC=1.
 	Music bool `toml:"music"`
 
 	// PresenceFile is the optional JSON file supplying the bot's status text;
 	// DenyFile lists substrings it may never contain. Without a deny file the
 	// text file is ignored and only the built-in lines are used. Defaults
-	// $CREDENTIALS_DIRECTORY/presence.json and $PING_GROUPS_DENY_FILE.
+	// $CREDENTIALS_DIRECTORY/presence.json and $TALLY_BOT_DENY_FILE.
 	PresenceFile string `toml:"presence_file"`
 	DenyFile     string `toml:"deny_file"`
 }
@@ -58,23 +58,23 @@ var ErrSuggest = errors.New("suggest.messages must be 1-100 and suggest.daily_ca
 var ErrToken = errors.New("token file is empty")
 
 // Load reads path (a missing file means defaults) and then the token.
-// PING_GROUPS_LOG_LEVEL sets the default log level.
+// TALLY_BOT_LOG_LEVEL sets the default log level.
 func Load(path string) (*Config, error) {
 	c := &Config{
 		TokenFile: filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), "token"),
 		DataPath:  filepath.Join(os.Getenv("STATE_DIRECTORY"), "state.json"),
-		LogLevel:  cmp.Or(os.Getenv("PING_GROUPS_LOG_LEVEL"), "info"),
-		RulesFile: os.Getenv("PING_GROUPS_RULES"),
-		Command:   cmp.Or(os.Getenv("PING_GROUPS_COMMAND"), command.DefaultName),
+		LogLevel:  cmp.Or(Getenv("TALLY_BOT_LOG_LEVEL"), "info"),
+		RulesFile: Getenv("TALLY_BOT_RULES"),
+		Command:   cmp.Or(Getenv("TALLY_BOT_COMMAND"), command.DefaultName),
 
 		PresenceFile: filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), "presence.json"),
-		DenyFile:     os.Getenv("PING_GROUPS_DENY_FILE"),
-		Music:        os.Getenv("PING_GROUPS_MUSIC") == "1",
+		DenyFile:     Getenv("TALLY_BOT_DENY_FILE"),
+		Music:        Getenv("TALLY_BOT_MUSIC") == "1",
 	}
 	c.Suggest = Suggest{
-		Enabled:  os.Getenv("PING_GROUPS_SUGGEST") == "1",
-		Messages: envInt("PING_GROUPS_SUGGEST_MESSAGES", 25),
-		DailyCap: envInt("PING_GROUPS_SUGGEST_DAILY_CAP", 50),
+		Enabled:  Getenv("TALLY_BOT_SUGGEST") == "1",
+		Messages: envInt("TALLY_BOT_SUGGEST_MESSAGES", 25),
+		DailyCap: envInt("TALLY_BOT_SUGGEST_DAILY_CAP", 50),
 		KeyFile:  filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), "anthropic-key"),
 	}
 	if _, err := toml.DecodeFile(path, c); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -112,7 +112,7 @@ func readSecret(path string, empty error) (string, error) {
 }
 
 func envInt(name string, def int) int {
-	if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
+	if n, err := strconv.Atoi(Getenv(name)); err == nil {
 		return n
 	}
 	return def

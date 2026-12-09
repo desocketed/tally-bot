@@ -60,7 +60,7 @@ func run(path string) error {
 	}
 	logging.Setup(cfg.LogLevel)
 	if cfg.RulesFile == "" {
-		return errors.New("no rules file: set rules_file or $PING_GROUPS_RULES (without rules every module is off)")
+		return errors.New("no rules file: set rules_file or $TALLY_BOT_RULES (without rules every module is off)")
 	}
 	rl, err := rules.Load(cfg.RulesFile)
 	if err != nil {
@@ -116,7 +116,7 @@ func run(path string) error {
 	b.SetDirectory(pg.CacheDirectory(client.Caches, client.Rest))
 	b.SetRulesFile(cfg.RulesFile)
 	b.SetCommand(cfg.CommandPath)
-	if to := os.Getenv("PING_GROUPS_HOOK_TO"); to != "" {
+	if to := config.Getenv("TALLY_BOT_HOOK_TO"); to != "" {
 		b.UseHook(hook.Bus(to))
 		if err := b.KeepBotAlarms(filepath.Join(filepath.Dir(cfg.DataPath), "bot-alarms.json")); err != nil {
 			return err
