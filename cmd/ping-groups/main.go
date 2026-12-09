@@ -14,6 +14,7 @@ import (
 
 	"github.com/disgoorg/disgo"
 	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/handler"
@@ -89,6 +90,8 @@ func run(path string) error {
 		// Any gateway event, heartbeat ACKs included, shows the gateway is alive.
 		bot.WithEventListenerFunc(func(bot.Event) { wd.Touch() }),
 		bot.WithGatewayConfigOpts(gwOpts...),
+		// Permission checks read the cache: channels, roles and members.
+		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagGuilds|cache.FlagChannels|cache.FlagRoles|cache.FlagMembers)),
 		bot.WithEventListenerFunc(func(e *events.GuildMessageCreate) { b.OnMessage(e) }),
 		bot.WithEventListenerFunc(func(e *events.ApplicationCommandInteractionCreate) { b.OnCommand(e) }),
 		bot.WithEventListenerFunc(func(e *events.ComponentInteractionCreate) { b.OnComponent(e) }),
@@ -102,6 +105,7 @@ func run(path string) error {
 	defer client.Close(context.Background())
 	b = pg.New(client.Rest, st, scheduler.Real)
 	b.SetRules(rl, pg.Places(client.Caches, client.Rest))
+	b.SetPerms(pg.CachePerms(client.Caches))
 	b.SetCommand(cfg.CommandPath)
 	if to := os.Getenv("PING_GROUPS_HOOK_TO"); to != "" {
 		b.UseHook(hook.Bus(to))

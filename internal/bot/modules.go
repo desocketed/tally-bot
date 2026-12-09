@@ -54,6 +54,9 @@ func (b *Bot) ReplaceRules(r *rules.Rules) { b.rules.Store(r) }
 
 // modeIn is how module mod acts in channel.
 func (b *Bot) modeIn(mod rules.Module, channel snowflake.ID) rules.Mode {
+	if b.perms != nil && !b.perms.BotCanPost(channel) {
+		return rules.Off // the hard off: the bot may not speak here
+	}
 	r := b.rules.Load()
 	if r == nil {
 		return b.listMode(mod, channel)

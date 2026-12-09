@@ -83,6 +83,8 @@ type Bot struct {
 
 	rules  atomic.Pointer[rules.Rules] // nil: the Restrict and Enable lists decide; swapped live by ReplaceRules
 	locate Locate
+
+	perms Perms // nil: channel permissions are not checked
 }
 
 func New(api API, st *store.Store, clock scheduler.Clock) *Bot {
