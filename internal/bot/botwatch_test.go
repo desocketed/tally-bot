@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	dbot "github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
@@ -42,6 +44,17 @@ func TestBotConversationGates(t *testing.T) {
 	c, ok := b.botConversation(allowed, botMsg(8, 6), self)
 	if !ok || c.Channel != allowed || c.LastMessage != 8 || c.Bots != 2 {
 		t.Errorf("conversation: %+v, %v", c, ok)
+	}
+}
+
+func TestSelfIDFallsBackToApplication(t *testing.T) {
+	c := &dbot.Client{ApplicationID: 99, Caches: cache.New()}
+	if got := selfID(c); got != 99 {
+		t.Errorf("empty self-user cache: %v", got)
+	}
+	c.Caches.SetSelfUser(discord.OAuth2User{User: discord.User{ID: 98}})
+	if got := selfID(c); got != 98 {
+		t.Errorf("cached self user: %v", got)
 	}
 }
 

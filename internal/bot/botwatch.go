@@ -3,6 +3,7 @@ package bot
 import (
 	"log/slog"
 
+	dbot "github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/snowflake/v2"
@@ -11,6 +12,16 @@ import (
 	"ping-groups/internal/logging"
 	"ping-groups/internal/rules"
 )
+
+// selfID is the bot's own user id. The self-user cache stays empty on a
+// resumed gateway session (no READY), which made every message look foreign;
+// the application id of a bot is the same id.
+func selfID(c *dbot.Client) snowflake.ID {
+	if id := c.ID(); id != 0 {
+		return id
+	}
+	return c.ApplicationID
+}
 
 // botConversation records m, posted in channel, and returns the conversation
 // to report: nothing while the hook is off or outside its channels (threads
@@ -34,7 +45,7 @@ func (b *Bot) botConversation(channel snowflake.ID, m discord.Message, self snow
 // watchBots tells the manager, ids only, when other bots are talking in a
 // hook channel the bot has not joined lately. It never replies.
 func (b *Bot) watchBots(e *events.GuildMessageCreate) {
-	c, ok := b.botConversation(e.ChannelID, e.Message, e.Client().ID())
+	c, ok := b.botConversation(e.ChannelID, e.Message, selfID(e.Client()))
 	if !ok {
 		return
 	}

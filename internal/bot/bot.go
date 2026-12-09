@@ -274,7 +274,7 @@ func (b *Bot) hookEvent(channel snowflake.ID, m discord.Message, self snowflake.
 
 // forward tells the manager, ids only, that the bot was addressed. It never replies.
 func (b *Bot) forward(e *events.GuildMessageCreate) {
-	ev, ok := b.hookEvent(e.ChannelID, e.Message, e.Client().ID())
+	ev, ok := b.hookEvent(e.ChannelID, e.Message, selfID(e.Client()))
 	if !ok {
 		return
 	}
