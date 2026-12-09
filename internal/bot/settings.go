@@ -84,6 +84,9 @@ func target(scope settingsScopeName, p rules.Place) (rules.Kind, snowflake.ID, b
 
 // scopesAt lists the scopes a panel opened at p offers, most specific first.
 func scopesAt(p rules.Place) []settingsScopeName {
+	if p.Channel == 0 { // a server picked from a DM
+		return []settingsScopeName{scopeServer}
+	}
 	if p.Parent != 0 {
 		return []settingsScopeName{scopeThread, scopeChannel, scopeServer}
 	}
@@ -131,7 +134,7 @@ func titleCase(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 // moduleSelect is the select for mod in scope: the scope's own rule is the
 // default option, or Inherit when it has none (a server has nothing to
 // inherit, so no rule shows as Off there).
-func moduleSelect(r *rules.Rules, p rules.Place, scope settingsScopeName, mod rules.Module) discord.StringSelectMenuComponent {
+func moduleSelect(r *rules.Rules, p rules.Place, scope settingsScopeName, mod rules.Module, at string) discord.StringSelectMenuComponent {
 	kind, id, _ := target(scope, p)
 	own, set := r.Own(kind, id, mod)
 	cur := ""
@@ -149,21 +152,22 @@ func moduleSelect(r *rules.Rules, p rules.Place, scope settingsScopeName, mod ru
 			WithDescription("Follow the wider scope (now " + eff.Name(mod) + ")").WithDefault(!set)
 		opts = append(opts, o)
 	}
-	return discord.NewStringSelectMenu(settingsMod+string(scope)+":"+string(mod), string(mod), opts...)
+	return discord.NewStringSelectMenu(settingsMod+string(scope)+":"+string(mod)+at, string(mod), opts...)
 }
 
 // panelFor is the content and components of the settings panel for scope at p.
-func panelFor(r *rules.Rules, p rules.Place, scope settingsScopeName) (string, []discord.LayoutComponent) {
+// at is the id suffix of a panel opened from a DM (see atSuffix), else "".
+func panelFor(r *rules.Rules, p rules.Place, scope settingsScopeName, at string) (string, []discord.LayoutComponent) {
 	var scopes []discord.StringSelectMenuOption
 	for _, s := range scopesAt(p) {
 		scopes = append(scopes, discord.NewStringSelectMenuOption(s.label(p), string(s)).WithDefault(s == scope))
 	}
-	rows := []discord.LayoutComponent{discord.NewActionRow(discord.NewStringSelectMenu(settingsScope, "Where", scopes...))}
+	rows := []discord.LayoutComponent{discord.NewActionRow(discord.NewStringSelectMenu(settingsScope+at, "Where", scopes...))}
 	var lines []string
-	at := placeOf(scope, p)
+	where := placeOf(scope, p)
 	for _, mod := range rules.Modules {
-		rows = append(rows, discord.NewActionRow(moduleSelect(r, p, scope, mod)))
-		lines = append(lines, fmt.Sprintf("`%s` %s", mod, r.Mode(mod, at).Name(mod)))
+		rows = append(rows, discord.NewActionRow(moduleSelect(r, p, scope, mod, at)))
+		lines = append(lines, fmt.Sprintf("`%s` %s", mod, r.Mode(mod, where).Name(mod)))
 	}
 	return "**Settings: " + strings.ToLower(scope.label(p)) + "**\nIn force here: " + strings.Join(lines, ", ") +
 		"\nInherit follows the wider scope. A channel where the bot cannot post stays off.", rows
@@ -256,16 +260,29 @@ func (b *Bot) onSettings(e *events.ComponentInteractionCreate) {
 		say("Settings are not available.")
 		return
 	}
-	p, ok := b.locate(e.Channel().ID())
-	if !ok {
-		say("I cannot tell where this is, so I cannot change settings here.")
+	id, guild, channel, remote := splitAt(e.Data.CustomID())
+	if !remote && b.launchChoice(e, id) {
 		return
 	}
-	id := e.Data.CustomID()
-	scope := scopeChannel
-	if p.Parent != 0 {
-		scope = scopeThread
+	var p rules.Place
+	if remote { // opened from the DM: the place is in the id, the member is checked afresh
+		var ok bool
+		if p, perms, ok = b.remotePlace(e.User().ID, guild, channel); !ok {
+			say("You cannot change settings there any more.")
+			return
+		}
+	} else {
+		var ok bool
+		if p, ok = b.locate(e.Channel().ID()); !ok {
+			say("I cannot tell where this is, so I cannot change settings here.")
+			return
+		}
 	}
+	at := ""
+	if remote {
+		at = atSuffix(guild, channel)
+	}
+	scope := firstScope(p)
 	var data discord.StringSelectMenuInteractionData
 	if sel, ok := e.Data.(discord.StringSelectMenuInteractionData); ok {
 		data = sel
@@ -299,7 +316,7 @@ func (b *Bot) onSettings(e *events.ComponentInteractionCreate) {
 	default:
 		return
 	}
-	content, rows := panelFor(b.rules.Load(), p, scope)
+	content, rows := panelFor(b.rules.Load(), p, scope, at)
 	var err error
 	if id == settingsOpen {
 		err = e.CreateMessage(discord.MessageCreate{Content: content, Components: rows, Flags: discord.MessageFlagEphemeral})
@@ -325,16 +342,18 @@ func (b *Bot) launchPanel(perms discord.Permissions, channel snowflake.ID) disco
 	if !ok {
 		return ephemeral("I cannot tell where this is, so I cannot change settings here.")
 	}
-	scope := scopeChannel
-	if p.Parent != 0 {
-		scope = scopeThread
-	}
-	content, rows := panelFor(b.rules.Load(), p, scope)
+	content, rows := panelFor(b.rules.Load(), p, firstScope(p), "")
 	return discord.MessageCreate{Content: content, Components: rows, Flags: discord.MessageFlagEphemeral}
 }
 
 // onLaunch answers the primary entry point command with the settings panel.
 func (b *Bot) onLaunch(e *events.ApplicationCommandInteractionCreate) {
+	if e.GuildID() == nil { // the bot's DM: pick a server first
+		if err := e.CreateMessage(b.serverPicker(e.User().ID)); err != nil {
+			slog.Warn("launch: show the servers", logging.KeyErr, err)
+		}
+		return
+	}
 	var perms discord.Permissions
 	if m := e.Member(); m != nil {
 		perms = m.Permissions

@@ -277,7 +277,7 @@ hook = "off"
 			"st:m:channel:hook": "off", "st:m:channel:suggestions": "inherit"}},
 	}
 	for _, tc := range tests {
-		_, rows := panelFor(r, tc.p, tc.scope)
+		_, rows := panelFor(r, tc.p, tc.scope, "")
 		if len(rows) != 1+len(rules.Modules) || len(rows) > 5 {
 			t.Fatalf("%s: %d rows", tc.name, len(rows))
 		}
@@ -294,7 +294,7 @@ hook = "off"
 }
 
 func TestPanelOffersTheRightChoices(t *testing.T) {
-	_, rows := panelFor(nil, rules.Place{Guild: 1, Channel: 10}, scopeServer)
+	_, rows := panelFor(nil, rules.Place{Guild: 1, Channel: 10}, scopeServer, "")
 	values := map[string][]string{}
 	for _, row := range rows {
 		for _, c := range row.(discord.ActionRowComponent).Components {

@@ -83,6 +83,7 @@ type Bot struct {
 
 	rules  atomic.Pointer[rules.Rules] // nil: the Restrict and Enable lists decide; swapped live by ReplaceRules
 	locate Locate
+	dir    Directory // nil: the DM launch picker is off
 
 	perms     Perms      // nil: channel permissions are not checked
 	rulesPath string     // "": the settings panel is off
