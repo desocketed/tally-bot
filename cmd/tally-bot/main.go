@@ -1,4 +1,4 @@
-// Command ping-groups runs the Discord ping groups bot.
+// Command tally-bot runs the Discord bot and its feature modules.
 package main
 
 import (
@@ -42,7 +42,7 @@ import (
 )
 
 func main() {
-	path := flag.String("config", "/etc/ping-groups/config.toml", "config file (optional)")
+	path := flag.String("config", "/etc/tally-bot/config.toml", "config file (optional)")
 	flag.Parse()
 	if err := run(*path); err != nil {
 		slog.Error("exit", logging.KeyErr, err)
