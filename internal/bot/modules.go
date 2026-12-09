@@ -109,7 +109,9 @@ func places(cache ChannelCache, api ChannelGetter, now func() time.Time, ttl tim
 	var mu sync.Mutex
 	known := map[snowflake.ID]rules.Place{}
 	missed := map[snowflake.ID]time.Time{} // when the miss expires
-	miss := func(channel snowflake.ID) {
+	miss := func(channel snowflake.ID, why string) {
+		// One line per channel per TTL: the negative cache is the rate limit.
+		slog.Warn("channel not located, every module stays off there", "channel", channel.String(), "why", why, "retry_in", ttl.String())
 		mu.Lock()
 		defer mu.Unlock()
 		t := now()
@@ -149,12 +151,12 @@ func places(cache ChannelCache, api ChannelGetter, now func() time.Time, ttl tim
 		ch, err := api.GetChannel(channel)
 		if err != nil {
 			slog.Warn("look up channel", logging.KeyErr, err)
-			miss(channel)
+			miss(channel, "rest lookup failed")
 			return rules.Place{}, false
 		}
 		gc, ok := ch.(discord.GuildChannel)
 		if !ok {
-			miss(channel)
+			miss(channel, "not a server channel")
 			return rules.Place{}, false
 		}
 		p = rules.Place{Guild: gc.GuildID(), Channel: channel}

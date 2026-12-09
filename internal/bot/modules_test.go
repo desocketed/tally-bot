@@ -1,7 +1,10 @@
 package bot
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,6 +87,24 @@ type countAPI struct {
 func (a *countAPI) GetChannel(snowflake.ID, ...rest.RequestOpt) (discord.Channel, error) {
 	a.calls++
 	return a.ch, a.err
+}
+
+func TestPlacesWarnsOnFailedLookup(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	defer slog.SetDefault(old)
+	now := time.Unix(1000, 0)
+	for _, api := range []*countAPI{{err: errors.New("down")}, {ch: discord.DMChannel{}}} {
+		buf.Reset()
+		loc := places(noCache{}, api, func() time.Time { return now }, time.Minute, 2)
+		for range 3 {
+			loc(5)
+		}
+		if n := strings.Count(buf.String(), "channel not located"); n != 1 {
+			t.Errorf("%d warnings for 3 failed lookups, want 1 (rate limited): %s", n, buf.String())
+		}
+	}
 }
 
 func TestPlacesNegativeCache(t *testing.T) {

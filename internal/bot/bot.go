@@ -275,7 +275,11 @@ func (b *Bot) hookEvent(channel snowflake.ID, m discord.Message, self snowflake.
 // forward tells the manager, ids only, that the bot was addressed. It never replies.
 func (b *Bot) forward(e *events.GuildMessageCreate) {
 	ev, ok := b.hookEvent(e.ChannelID, e.Message, e.Client().ID())
-	if !ok || !b.limiter.Allow(ev.Author, b.clock.Now()) {
+	if !ok {
+		return
+	}
+	if !b.limiter.Allow(ev.Author, b.clock.Now()) {
+		slog.Info("hook: rate limited", "channel", ev.Channel.String(), "author", ev.Author.String())
 		return
 	}
 	go func() {
