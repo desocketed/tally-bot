@@ -10,8 +10,8 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/logging"
-	"ping-groups/internal/music"
+	"tally-bot/internal/logging"
+	"tally-bot/internal/music"
 )
 
 // isMusicID reports whether a custom_id belongs to the music feature.

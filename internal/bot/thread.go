@@ -9,7 +9,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/logging"
+	"tally-bot/internal/logging"
 )
 
 // ParentOf returns the parent channel of a thread; ok is false for a channel

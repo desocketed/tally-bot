@@ -11,8 +11,8 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/logging"
-	"ping-groups/internal/rules"
+	"tally-bot/internal/logging"
+	"tally-bot/internal/rules"
 )
 
 // The settings panel: a member who may manage the channel or the server

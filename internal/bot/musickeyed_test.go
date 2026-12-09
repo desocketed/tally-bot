@@ -7,7 +7,7 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 
-	"ping-groups/internal/music"
+	"tally-bot/internal/music"
 )
 
 const fakeRadio music.Service = "fakeradio"

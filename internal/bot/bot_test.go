@@ -11,10 +11,10 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/group"
-	"ping-groups/internal/scheduler"
-	"ping-groups/internal/store"
-	"ping-groups/internal/suggest"
+	"tally-bot/internal/group"
+	"tally-bot/internal/scheduler"
+	"tally-bot/internal/store"
+	"tally-bot/internal/suggest"
 )
 
 type fakeAPI struct {

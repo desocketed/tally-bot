@@ -9,7 +9,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/rules"
+	"tally-bot/internal/rules"
 )
 
 const manageChannels, manageServer = discord.PermissionManageChannels, discord.PermissionManageGuild

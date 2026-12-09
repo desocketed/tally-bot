@@ -13,7 +13,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/music"
+	"tally-bot/internal/music"
 )
 
 // fakeResolver answers by track key; a missing key is not sure.

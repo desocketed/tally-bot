@@ -6,7 +6,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/rules"
+	"tally-bot/internal/rules"
 )
 
 func TestCanPost(t *testing.T) {

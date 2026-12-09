@@ -14,8 +14,8 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/logging"
-	"ping-groups/internal/rules"
+	"tally-bot/internal/logging"
+	"tally-bot/internal/rules"
 )
 
 // Launching from the bot's DM: there is no channel to edit, so the member

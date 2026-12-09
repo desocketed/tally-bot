@@ -9,9 +9,9 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 
-	"ping-groups/internal/command"
-	"ping-groups/internal/group"
-	"ping-groups/internal/store"
+	"tally-bot/internal/command"
+	"tally-bot/internal/group"
+	"tally-bot/internal/store"
 )
 
 func submit(t *testing.T, name, length, custom, slots string) discord.ModalSubmitInteractionData {

@@ -7,9 +7,9 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/command"
-	"ping-groups/internal/logging"
-	"ping-groups/internal/store"
+	"tally-bot/internal/command"
+	"tally-bot/internal/logging"
+	"tally-bot/internal/store"
 )
 
 // fixID is the Fix it button. It carries no state: the clicker's last attempt

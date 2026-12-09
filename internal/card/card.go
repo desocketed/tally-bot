@@ -8,8 +8,8 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 
-	"ping-groups/internal/button"
-	"ping-groups/internal/group"
+	"tally-bot/internal/button"
+	"tally-bot/internal/group"
 )
 
 // Discord's verified limits for one V2 message.

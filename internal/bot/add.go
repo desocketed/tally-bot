@@ -7,10 +7,10 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/button"
-	"ping-groups/internal/card"
-	"ping-groups/internal/group"
-	"ping-groups/internal/logging"
+	"tally-bot/internal/button"
+	"tally-bot/internal/card"
+	"tally-bot/internal/group"
+	"tally-bot/internal/logging"
 )
 
 var notAdder = notice("Not allowed", "Only the creator, a member or a moderator can add people.")

@@ -1,4 +1,4 @@
-module ping-groups
+module tally-bot
 
 go 1.26
 

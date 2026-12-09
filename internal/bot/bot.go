@@ -16,17 +16,17 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/button"
-	"ping-groups/internal/card"
-	"ping-groups/internal/command"
-	"ping-groups/internal/group"
-	"ping-groups/internal/hook"
-	"ping-groups/internal/logging"
-	"ping-groups/internal/recover"
-	"ping-groups/internal/rules"
-	"ping-groups/internal/scheduler"
-	"ping-groups/internal/store"
-	"ping-groups/internal/suggest"
+	"tally-bot/internal/button"
+	"tally-bot/internal/card"
+	"tally-bot/internal/command"
+	"tally-bot/internal/group"
+	"tally-bot/internal/hook"
+	"tally-bot/internal/logging"
+	"tally-bot/internal/recover"
+	"tally-bot/internal/rules"
+	"tally-bot/internal/scheduler"
+	"tally-bot/internal/store"
+	"tally-bot/internal/suggest"
 )
 
 // RoleHeadroom is the role count at which creation is refused; Discord caps at 250.

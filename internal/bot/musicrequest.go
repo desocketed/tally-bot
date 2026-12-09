@@ -7,9 +7,9 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/hook"
-	"ping-groups/internal/logging"
-	"ping-groups/internal/music"
+	"tally-bot/internal/hook"
+	"tally-bot/internal/logging"
+	"tally-bot/internal/music"
 )
 
 // otherChoice is the service select's value that asks for a new service.

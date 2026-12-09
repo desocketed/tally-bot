@@ -11,8 +11,8 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/group"
-	"ping-groups/internal/store"
+	"tally-bot/internal/group"
+	"tally-bot/internal/store"
 )
 
 type roles struct{ deleted []snowflake.ID }

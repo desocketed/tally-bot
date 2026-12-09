@@ -10,7 +10,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/store"
+	"tally-bot/internal/store"
 )
 
 // Prefs is each user's saved service, in a file of its own, written

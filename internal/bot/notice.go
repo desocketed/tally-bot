@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"ping-groups/internal/button"
-	"ping-groups/internal/group"
+	"tally-bot/internal/button"
+	"tally-bot/internal/group"
 )
 
 // notice is the one form of every user-facing problem: a bold line, then at

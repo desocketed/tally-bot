@@ -9,7 +9,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/rules"
+	"tally-bot/internal/rules"
 )
 
 type fakeDir struct {

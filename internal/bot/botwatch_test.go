@@ -9,7 +9,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/hook"
+	"tally-bot/internal/hook"
 )
 
 func TestBotConversationGates(t *testing.T) {

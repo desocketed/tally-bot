@@ -9,7 +9,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/group"
+	"tally-bot/internal/group"
 )
 
 func count(c discord.Component) int {

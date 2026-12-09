@@ -8,7 +8,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/group"
+	"tally-bot/internal/group"
 )
 
 func started(t *testing.T, slots int, members ...snowflake.ID) (*Bot, group.Group) {

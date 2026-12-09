@@ -7,7 +7,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/music"
+	"tally-bot/internal/music"
 )
 
 // Posted videos, by track key: a track matched on Apple Music and Deezer, a

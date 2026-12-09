@@ -12,7 +12,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"ping-groups/internal/command"
+	"tally-bot/internal/command"
 )
 
 type Config struct {

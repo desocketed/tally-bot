@@ -12,9 +12,9 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/logging"
-	"ping-groups/internal/music"
-	"ping-groups/internal/rules"
+	"tally-bot/internal/logging"
+	"tally-bot/internal/music"
+	"tally-bot/internal/rules"
 )
 
 // Resolver looks a music link's track up on every keyless service.

@@ -15,7 +15,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/group"
+	"tally-bot/internal/group"
 )
 
 type state struct {

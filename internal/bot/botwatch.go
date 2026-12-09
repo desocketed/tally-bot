@@ -8,9 +8,9 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/hook"
-	"ping-groups/internal/logging"
-	"ping-groups/internal/rules"
+	"tally-bot/internal/hook"
+	"tally-bot/internal/logging"
+	"tally-bot/internal/rules"
 )
 
 // selfID is the bot's own user id. The self-user cache stays empty on a

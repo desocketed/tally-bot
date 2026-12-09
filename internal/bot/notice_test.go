@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"ping-groups/internal/group"
+	"tally-bot/internal/group"
 )
 
 func TestFailFormat(t *testing.T) {

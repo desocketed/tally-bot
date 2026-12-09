@@ -9,8 +9,8 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/logging"
-	"ping-groups/internal/rules"
+	"tally-bot/internal/logging"
+	"tally-bot/internal/rules"
 )
 
 // Module is one feature of the bot that the rules switch on and off.

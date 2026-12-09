@@ -7,7 +7,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"ping-groups/internal/music"
+	"tally-bot/internal/music"
 )
 
 // MusicAction is what a music component or modal does. Its custom_id is

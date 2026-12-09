@@ -7,7 +7,7 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 
-	"ping-groups/internal/hook"
+	"tally-bot/internal/hook"
 )
 
 // recordHook enables the hook on b and returns the alarms it sends.
