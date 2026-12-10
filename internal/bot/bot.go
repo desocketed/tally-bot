@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -270,6 +271,16 @@ func (b *Bot) EnableHook(send hook.Sender, channels ...snowflake.ID) {
 // (SetRules).
 func (b *Bot) UseHook(send hook.Sender) {
 	b.hook, b.limiter, b.botWatch, b.chimes = send, hook.NewLimiter(), hook.NewBotWatch(), hook.NewChimeWatch()
+}
+
+// KeepTypingStop lets another program end the typing shown for an alarm by
+// creating a file named after the channel in dir.
+func (b *Bot) KeepTypingStop(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	b.typing.dir = dir
+	return nil
 }
 
 // KeepBotAlarms persists the bot-conversation alarm times in path.

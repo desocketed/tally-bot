@@ -2,6 +2,7 @@ package bot
 
 import (
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -31,12 +32,15 @@ func (c *ticker) AfterFunc(d time.Duration, f func()) scheduler.Timer {
 	return t
 }
 
+// advance moves on in one-second steps, firing what falls due on the way.
 func (c *ticker) advance(d time.Duration) {
-	c.now = c.now.Add(d)
-	for _, t := range c.timers {
-		if !t.stopped && !t.at.After(c.now) {
-			t.stopped = true
-			t.f()
+	for end := c.now.Add(d); c.now.Before(end); {
+		c.now = c.now.Add(time.Second)
+		for _, t := range c.timers {
+			if !t.stopped && !t.at.After(c.now) {
+				t.stopped = true
+				t.f()
+			}
 		}
 	}
 }
@@ -94,6 +98,36 @@ func TestTypingRestartExtendsWithoutDoubling(t *testing.T) {
 	clk.advance(TypingEvery)
 	if len(*got) != n+1 {
 		t.Errorf("one renewal expected after restart: %d then %d", n, len(*got))
+	}
+}
+
+func TestTypingStopSignal(t *testing.T) {
+	ty, clk, got := newTestTyper(nil)
+	ty.dir = t.TempDir()
+	ty.start(7)
+	if err := os.WriteFile(ty.signal(7), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clk.advance(TypingPoll)
+	clk.advance(2 * TypingEvery)
+	if len(*got) != 1 {
+		t.Errorf("typing after the stop signal: %v", *got)
+	}
+	if _, err := os.Stat(ty.signal(7)); err == nil {
+		t.Error("signal not consumed")
+	}
+}
+
+func TestTypingStaleSignalIgnored(t *testing.T) {
+	ty, clk, got := newTestTyper(nil)
+	ty.dir = t.TempDir()
+	if err := os.WriteFile(ty.signal(7), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ty.start(7)
+	clk.advance(TypingEvery)
+	if len(*got) != 2 {
+		t.Errorf("a signal from before the alarm must not stop it: %v", *got)
 	}
 }
 

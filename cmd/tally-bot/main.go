@@ -121,6 +121,9 @@ func run(path string) error {
 		if err := b.KeepBotAlarms(filepath.Join(filepath.Dir(cfg.DataPath), "bot-alarms.json")); err != nil {
 			return err
 		}
+		if err := b.KeepTypingStop(filepath.Join(filepath.Dir(cfg.DataPath), "typing-stop")); err != nil {
+			return err
+		}
 		slog.Info("mention hook wired", "to", to)
 	}
 
