@@ -126,6 +126,10 @@ func run(path string) error {
 		}
 		slog.Info("mention hook wired", "to", to)
 	}
+	if path := config.Getenv("TALLY_BOT_CLEANROOM"); path != "" {
+		b.UseCleanroom(pg.ExecCleanroom(path))
+		slog.Info("cleanroom fast path on", "path", path)
+	}
 
 	switch {
 	case cfg.Music && !rl.Uses(rules.Music):

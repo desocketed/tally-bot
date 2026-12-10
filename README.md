@@ -130,6 +130,18 @@ word "tally" (any case, not inside another word), at most once per channel
 per 10 minutes; `sample` is one message per channel per hour after the last
 chime there, the first an hour after the channel is first seen.
 
+With `TALLY_BOT_CLEANROOM` set to the cleanroom program as well, the bot runs
+it itself on each would-be `discord-mention` or `discord-chime` instead of
+raising that alarm: `<cleanroom> [--addressed] --author <id> <channel>
+<message> <intent>` (`--addressed` for mentions), with a 120 s timeout, at most
+2 runs at once and one per channel (a newer message replaces one still
+waiting there). The cleanroom posts by itself; its exit status is the outcome
+(0 posted, last output line the reply id; 2 silent; 3 needs approval; 4 skip).
+Typing stops when the run ends, whatever the outcome, and the target gets a
+`discord-replied: outcome=<posted|reacted|skip|silent|needs_approval|timeout|error>
+trigger=<alarm> channel=<id> message=<id> reply=<id> took=<duration>` alarm,
+for its information only. Unset, the alarms go out as before.
+
 ## Music links (optional, off by default)
 
 With `music = true` (or `TALLY_BOT_MUSIC=1`; on NixOS
