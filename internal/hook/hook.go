@@ -195,6 +195,27 @@ func ServiceName(name string) string {
 	return strings.TrimSpace(b.String()[:min(b.Len(), MaxServiceName)])
 }
 
+// RepliedAlarm is the alarm name of a Replied.
+const RepliedAlarm = "discord-replied"
+
+// Replied tells the manager, for its information only, how the bot's own
+// cleanroom run on a message ended: ids and an outcome, never text.
+type Replied struct {
+	Trigger          string // the alarm it stands in for: MentionAlarm or ChimeAlarm
+	Outcome          string // posted, reacted, skip, silent, needs_approval, timeout or error
+	Channel, Message snowflake.ID
+	Reply            snowflake.ID // the posted message, 0 if none
+	Took             time.Duration
+}
+
+func (Replied) Name() string { return RepliedAlarm }
+
+// Text renders the outcome as the alarm message: ids only, nothing to act on.
+func (r Replied) Text() string {
+	return fmt.Sprintf("%s: outcome=%s trigger=%s channel=%s message=%s reply=%s took=%s; FYI only, the bot ran the cleanroom itself",
+		RepliedAlarm, r.Outcome, r.Trigger, r.Channel, r.Message, r.Reply, r.Took.Round(100*time.Millisecond))
+}
+
 // Sender delivers an alarm to the manager.
 type Sender func(Alarm) error
 

@@ -10,6 +10,14 @@ import (
 
 const self, chat, other, alice = snowflake.ID(1), snowflake.ID(10), snowflake.ID(11), snowflake.ID(20)
 
+func TestRepliedText(t *testing.T) {
+	r := Replied{Trigger: MentionAlarm, Outcome: "posted", Channel: 1, Message: 2, Reply: 3, Took: 1234 * time.Millisecond}
+	want := "discord-replied: outcome=posted trigger=discord-mention channel=1 message=2 reply=3 took=1.2s; FYI only, the bot ran the cleanroom itself"
+	if got := r.Text(); got != want {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestClassify(t *testing.T) {
 	allowed := []snowflake.ID{chat}
 	base := Message{Channel: chat, ID: 99, Author: alice}
