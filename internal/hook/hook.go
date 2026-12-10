@@ -152,6 +152,25 @@ func (r MusicRequest) Text() string {
 		RequestAlarm, r.requester, r.channel, r.service)
 }
 
+// IgnoredAlarm is the alarm name of a MusicIgnored.
+const IgnoredAlarm = "music-ignored"
+
+// MusicIgnored says a link in a music channel got no reply: ids, the link's
+// host and path shape (already cut down to harmless characters by
+// music.Skip) and the reason.
+type MusicIgnored struct {
+	Channel, Message    snowflake.ID
+	Host, Shape, Reason string
+}
+
+func (MusicIgnored) Name() string { return IgnoredAlarm }
+
+// Text renders the ignored link as the alarm message.
+func (m MusicIgnored) Text() string {
+	return fmt.Sprintf("%s: channel=%s message=%s host=%q shape=%q reason=%s; fetch the text only through the cleanroom",
+		IgnoredAlarm, m.Channel, m.Message, m.Host, m.Shape, m.Reason)
+}
+
 // ServiceName keeps only ASCII letters, digits, spaces and ".-+" of name,
 // with runs of spaces made one, trimmed, at most MaxServiceName long.
 func ServiceName(name string) string {

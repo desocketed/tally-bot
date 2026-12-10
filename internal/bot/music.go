@@ -12,6 +12,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"tally-bot/internal/hook"
 	"tally-bot/internal/logging"
 	"tally-bot/internal/music"
 	"tally-bot/internal/rules"
@@ -47,10 +48,11 @@ const musicSeenFor = time.Hour
 
 type musicLinks struct {
 	Music
-	only []snowflake.ID // channels music acts in, beta ones included (lists only, not rules)
-	beta []snowflake.ID // channels that get the v2 reply
-	mu   sync.Mutex
-	seen map[snowflake.ID]time.Time
+	only    []snowflake.ID // channels music acts in, beta ones included (lists only, not rules)
+	beta    []snowflake.ID // channels that get the v2 reply
+	mu      sync.Mutex
+	seen    map[snowflake.ID]time.Time
+	alarmed map[snowflake.ID]time.Time // messages already reported as ignored
 }
 
 // EnableMusic answers music links in channels and m.Beta, and only there.
@@ -69,7 +71,7 @@ func (b *Bot) EnableMusic(m Music, channels ...snowflake.ID) {
 
 // UseMusic wires music up and leaves where it acts to the rules (SetRules).
 func (b *Bot) UseMusic(m Music) {
-	b.music = &musicLinks{Music: m, beta: m.Beta, seen: map[snowflake.ID]time.Time{}}
+	b.music = &musicLinks{Music: m, beta: m.Beta, seen: map[snowflake.ID]time.Time{}, alarmed: map[snowflake.ID]time.Time{}}
 }
 
 // inBeta reports whether channel gets the v2 reply and interactions.
@@ -79,18 +81,54 @@ func (b *Bot) inBeta(channel snowflake.ID) bool {
 
 // first reports whether message is new, and remembers it.
 func (m *musicLinks) first(message snowflake.ID, now time.Time) bool {
+	return m.once(m.seen, message, now)
+}
+
+// once reports whether message is new to seen, and remembers it there.
+func (m *musicLinks) once(seen map[snowflake.ID]time.Time, message snowflake.ID, now time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for id, at := range m.seen {
+	for id, at := range seen {
 		if now.Sub(at) > musicSeenFor {
-			delete(m.seen, id)
+			delete(seen, id)
 		}
 	}
-	if _, ok := m.seen[message]; ok {
+	if _, ok := seen[message]; ok {
 		return false
 	}
-	m.seen[message] = now
+	seen[message] = now
 	return true
+}
+
+// musicSkipped reports the first link of m, posted in a channel music acts
+// in, that the bot passes over unread.
+func (b *Bot) musicSkipped(channel snowflake.ID, m discord.Message) {
+	if b.music == nil || !b.modeIn(rules.Music, channel).On() {
+		return
+	}
+	if s, ok := music.FirstSkipped(m.Content, b.inBeta(channel)); ok {
+		b.reportIgnored(channel, m, s)
+	}
+}
+
+// reportIgnored logs, and tells the manager through the hook, that a link of
+// m got no reply; at most once per message, never for a bot's message.
+func (b *Bot) reportIgnored(channel snowflake.ID, m discord.Message, s music.Skipped) {
+	if m.Author.Bot || !b.music.once(b.music.alarmed, m.ID, b.clock.Now()) {
+		return
+	}
+	a := hook.MusicIgnored{Channel: channel, Message: m.ID, Host: s.Host, Shape: s.Shape, Reason: string(s.Reason)}
+	slog.Info("music: link ignored", "channel", channel.String(), "message", m.ID.String(),
+		"host", s.Host, "shape", s.Shape, "reason", string(s.Reason))
+	send := b.hook
+	if send == nil {
+		return
+	}
+	go func() {
+		if err := send(a); err != nil {
+			slog.Warn("hook: ignored link not delivered", logging.KeyErr, err)
+		}
+	}()
 }
 
 // musicLinks returns the links of m to answer, or none: music off, an
@@ -124,7 +162,11 @@ func (b *Bot) replyMusicV1(channel snowflake.ID, m discord.Message, links []stri
 			slog.Warn("music: lookup", logging.KeyErr, err)
 			continue
 		}
-		if r.Found && !slices.Contains(found, r.YouTube.URL) {
+		if !r.Found {
+			b.reportIgnored(channel, m, music.Skip(l, music.NoMatch))
+			continue
+		}
+		if !slices.Contains(found, r.YouTube.URL) {
 			found = append(found, r.YouTube.URL)
 		}
 	}
@@ -160,7 +202,11 @@ func (b *Bot) replyMusic(channel snowflake.ID, m discord.Message, links []string
 			slog.Warn("music: lookup", logging.KeyErr, err)
 			continue
 		}
-		if !r.Found || slices.Contains(posted, r.YouTube.URL) {
+		if !r.Found {
+			b.reportIgnored(channel, m, music.Skip(l, music.NoMatch))
+			continue
+		}
+		if slices.Contains(posted, r.YouTube.URL) {
 			continue
 		}
 		posted = append(posted, r.YouTube.URL)
@@ -175,6 +221,7 @@ func (b *Bot) replyMusic(channel snowflake.ID, m discord.Message, links []string
 				delete(r.Links, music.YouTubeMusic)
 			}
 			if own && !matchedElsewhere(r, found) {
+				b.reportIgnored(channel, m, music.Skip(l, music.NoMatch))
 				continue
 			}
 			content = "🎵 " + r.Track.Title + " — " + r.Track.Artist

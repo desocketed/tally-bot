@@ -45,6 +45,30 @@ func TestFind(t *testing.T) {
 	}
 }
 
+func TestFirstSkipped(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		youTube    bool
+		want       Skipped
+		ok         bool
+	}{
+		{"album", "<https://open.spotify.com/album/1A2b?si=x>", false, Skipped{"open.spotify.com", "/album/*", NotATrack}, true},
+		{"unknown host", "https://evil.example/%3Cb%3E/x", false, Skipped{"evil.example", "/*/*", UnknownHost}, true},
+		{"root", "https://example.com", false, Skipped{"example.com", "/", UnknownHost}, true},
+		{"track then other", "https://tidal.com/track/1 https://bandcamp.com/x", false, Skipped{"bandcamp.com", "/x", UnknownHost}, true},
+		{"youtube channel in beta", "https://www.youtube.com/@someone", true, Skipped{"www.youtube.com", "/*", NotATrack}, true},
+		{"youtube outside beta", "https://youtu.be/dQw4w9WgXcQ", false, Skipped{"youtu.be", "/*", UnknownHost}, true},
+		{"youtube video in beta", "https://youtu.be/dQw4w9WgXcQ", true, Skipped{}, false},
+		{"no links", "no links here", false, Skipped{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, ok := FirstSkipped(tc.text, tc.youTube); got != tc.want || ok != tc.ok {
+				t.Errorf("FirstSkipped(%q) = %+v %v, want %+v %v", tc.text, got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
 func TestFindCaps(t *testing.T) {
 	text := "https://open.spotify.com/track/a https://open.spotify.com/track/b " +
 		"https://open.spotify.com/track/c https://open.spotify.com/track/d"

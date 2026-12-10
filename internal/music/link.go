@@ -24,15 +24,8 @@ func FindWithYouTube(text string) []string { return find(text, true) }
 
 func find(text string, youTube bool) []string {
 	var out []string
-	for _, w := range strings.Fields(text) {
-		i := strings.Index(w, "https://")
-		if j := strings.Index(w, "http://"); j >= 0 && (i < 0 || j < i) {
-			i = j
-		}
-		if i < 0 {
-			continue
-		}
-		l, ok := classify(strings.TrimRight(w[i:], ">)]}.,!?;:'\"*_~|"), youTube)
+	for _, raw := range urls(text) {
+		l, ok, _ := classify(raw, youTube)
 		if !ok || slices.Contains(out, l) {
 			continue
 		}
@@ -44,17 +37,101 @@ func find(text string, youTube bool) []string {
 	return out
 }
 
-func classify(raw string, youTube bool) (string, bool) {
+// urls is each whitespace-separated word of text that holds an http(s) URL,
+// from the scheme on, without trailing markdown or punctuation.
+func urls(text string) []string {
+	var out []string
+	for _, w := range strings.Fields(text) {
+		i := strings.Index(w, "https://")
+		if j := strings.Index(w, "http://"); j >= 0 && (i < 0 || j < i) {
+			i = j
+		}
+		if i >= 0 {
+			out = append(out, strings.TrimRight(w[i:], ">)]}.,!?;:'\"*_~|"))
+		}
+	}
+	return out
+}
+
+// Reason says why a link got no reply.
+type Reason string
+
+const (
+	UnknownHost Reason = "unrecognised-host" // not a music service the bot reads
+	NotATrack   Reason = "not-a-track"       // a music service's album, playlist, artist or other page
+	NoMatch     Reason = "no-match"          // a track with no confident match to reply with
+)
+
+// Skipped is a link the bot passed over: its host and path shape, cut down
+// to harmless characters, never its ids or query.
+type Skipped struct {
+	Host, Shape string
+	Reason      Reason
+}
+
+// FirstSkipped is the first URL in text that Find (or FindWithYouTube)
+// passes over, and why; false when there is none.
+func FirstSkipped(text string, youTube bool) (Skipped, bool) {
+	for _, raw := range urls(text) {
+		if _, ok, known := classify(raw, youTube); !ok {
+			r := UnknownHost
+			if known {
+				r = NotATrack
+			}
+			return Skip(raw, r), true
+		}
+	}
+	return Skipped{}, false
+}
+
+// Skip describes link as passed over for r.
+func Skip(link string, r Reason) Skipped {
+	s := Skipped{Host: "?", Shape: "?", Reason: r}
+	u, err := url.Parse(link)
+	if err != nil {
+		return s
+	}
+	if h := keep(strings.ToLower(u.Hostname()), "abcdefghijklmnopqrstuvwxyz0123456789.-", 63); h != "" {
+		s.Host = h
+	}
+	seg := strings.FieldsFunc(u.Path, func(r rune) bool { return r == '/' })
+	s.Shape = "/"
+	if len(seg) > 0 {
+		first := seg[0]
+		if len(first) > 20 || keep(first, "abcdefghijklmnopqrstuvwxyz-", 20) != first {
+			first = "*"
+		}
+		s.Shape += first
+		if len(seg) > 1 {
+			s.Shape += "/*"
+		}
+	}
+	return s
+}
+
+// keep is s when it holds only allowed characters and is at most n long,
+// else the empty string.
+func keep(s, allowed string, n int) string {
+	if len(s) > n || strings.Trim(s, allowed) != "" {
+		return ""
+	}
+	return s
+}
+
+// classify is raw's canonical form and whether it is a track link to look
+// up; known says its host is a music service the bot reads.
+func classify(raw string, youTube bool) (link string, ok, known bool) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.Port() != "" {
-		return "", false
+		return "", false, false
 	}
 	seg := strings.FieldsFunc(u.Path, func(r rune) bool { return r == '/' })
 	has := func(names ...string) bool {
 		return slices.ContainsFunc(seg, func(s string) bool { return slices.Contains(names, s) })
 	}
-	var ok bool
-	switch strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.") {
+	known = true
+	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	switch host {
 	case "open.spotify.com":
 		if len(seg) > 0 && strings.HasPrefix(seg[0], "intl-") {
 			seg = seg[1:]
@@ -68,8 +145,9 @@ func classify(raw string, youTube bool) (string, bool) {
 		ok = len(seg) == 2 && !slices.Contains(soundcloudReserved, seg[0])
 	default:
 		ok = youTube && YouTubeVideoID(u) != ""
+		known = youTube && slices.Contains(youTubeHosts, host)
 	}
-	return u.String(), ok
+	return u.String(), ok, known
 }
 
 // AppleTrackID is the song id of an Apple Music song link: the ?i= of an

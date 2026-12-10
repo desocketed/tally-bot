@@ -232,6 +232,7 @@ func (b *Bot) OnMessage(e *events.GuildMessageCreate) {
 	b.maybeSettings(e)
 	b.forward(e)
 	b.watchBots(e)
+	b.musicSkipped(e.ChannelID, m)
 	if links := b.musicLinks(e.ChannelID, m); len(links) > 0 {
 		if b.inBeta(e.ChannelID) {
 			go b.replyMusic(e.ChannelID, m, links)
