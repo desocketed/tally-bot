@@ -38,6 +38,7 @@ func (b *Bot) Modules() []Module {
 		module{rules.Music, func() bool { return b.music != nil }},
 		module{rules.Hook, func() bool { return b.hook != nil }},
 		module{rules.Suggestions, func() bool { return b.sg != nil }},
+		module{rules.Chime, func() bool { return b.hook != nil }},
 	}
 }
 

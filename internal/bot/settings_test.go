@@ -278,7 +278,7 @@ hook = "off"
 	}
 	for _, tc := range tests {
 		_, rows := panelFor(r, tc.p, tc.scope, "")
-		if len(rows) != 1+len(rules.Modules) || len(rows) > 5 {
+		if len(rows) != 1+len(rules.Panel) || len(rows) > 5 {
 			t.Fatalf("%s: %d rows", tc.name, len(rows))
 		}
 		got := selected(rows)

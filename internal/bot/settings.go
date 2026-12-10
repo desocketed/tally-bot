@@ -165,8 +165,10 @@ func panelFor(r *rules.Rules, p rules.Place, scope settingsScopeName, at string)
 	rows := []discord.LayoutComponent{discord.NewActionRow(discord.NewStringSelectMenu(settingsScope+at, "Where", scopes...))}
 	var lines []string
 	where := placeOf(scope, p)
-	for _, mod := range rules.Modules {
+	for _, mod := range rules.Panel {
 		rows = append(rows, discord.NewActionRow(moduleSelect(r, p, scope, mod, at)))
+	}
+	for _, mod := range rules.Modules {
 		lines = append(lines, fmt.Sprintf("`%s` %s", mod, r.Mode(mod, where).Name(mod)))
 	}
 	return "**Settings: " + strings.ToLower(scope.label(p)) + "**\nIn force here: " + strings.Join(lines, ", ") +
@@ -195,7 +197,7 @@ func (b *Bot) change(perms discord.Permissions, p rules.Place, scope settingsSco
 	if !ok {
 		return "", errNoScope
 	}
-	if !slices.Contains(rules.Modules, mod) {
+	if !slices.Contains(rules.Panel, mod) {
 		return "", fmt.Errorf("unknown module %q", mod)
 	}
 	var mode rules.Mode

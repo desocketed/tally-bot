@@ -21,10 +21,17 @@ const (
 	Music       Module = "music"
 	Hook        Module = "hook"
 	Suggestions Module = "suggestions"
+	// Chime lets the hook also raise alarms for unaddressed messages (Tally
+	// named without a ping, an hourly sample). It acts only where Hook is on too.
+	Chime Module = "chime"
 )
 
 // Modules lists every module, in the order the startup log shows them.
-var Modules = []Module{PingGroups, Music, Hook, Suggestions}
+var Modules = []Module{PingGroups, Music, Hook, Suggestions, Chime}
+
+// Panel lists the modules the settings panel offers: Discord allows five
+// rows, one of them the scope, so Chime is set in the rules file only.
+var Panel = Modules[:4]
 
 // HasBeta reports whether m has a beta build path next to its stable one.
 func (m Module) HasBeta() bool { return m == Music }

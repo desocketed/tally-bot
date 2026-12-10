@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,19 @@ func TestMode(t *testing.T) {
 		if got := r.Mode(tc.mod, tc.at); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestChimeInFileOnly(t *testing.T) {
+	r, err := Parse([]byte("[channel.10]\nhook = \"on\"\nchime = \"on\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Mode(Chime, Place{Guild: 1, Channel: 10}).On() {
+		t.Error("chime on in channel 10")
+	}
+	if slices.Contains(Panel, Chime) || len(Panel) != 4 {
+		t.Errorf("panel %v: chime must stay out, four modules fit", Panel)
 	}
 }
 
