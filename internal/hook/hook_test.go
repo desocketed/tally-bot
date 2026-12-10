@@ -59,14 +59,14 @@ func TestLimiterPerAuthor(t *testing.T) {
 	if !l.Allow(alice, t0) {
 		t.Fatal("first refused")
 	}
-	if l.Allow(alice, t0.Add(59*time.Second)) {
-		t.Error("second within 60s allowed")
+	if l.Allow(alice, t0.Add(PerAuthor-time.Millisecond)) {
+		t.Error("second within PerAuthor allowed")
 	}
-	if !l.Allow(7, t0.Add(time.Second)) {
+	if !l.Allow(7, t0.Add(time.Millisecond)) {
 		t.Error("another author refused")
 	}
-	if !l.Allow(alice, t0.Add(60*time.Second)) {
-		t.Error("after 60s refused")
+	if !l.Allow(alice, t0.Add(PerAuthor)) {
+		t.Error("after PerAuthor refused")
 	}
 }
 

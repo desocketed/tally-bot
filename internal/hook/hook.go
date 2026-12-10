@@ -27,9 +27,10 @@ const (
 
 const (
 	// PerAuthor is the least gap between two events from one author.
-	PerAuthor = 60 * time.Second
+	// Cal 12-10: generous; it only stops a flood, never a conversation.
+	PerAuthor = 3 * time.Second
 	// PerHour caps the events over any sliding hour.
-	PerHour = 20
+	PerHour = 120
 )
 
 // Event is what is forwarded: ids and a kind, no text.
