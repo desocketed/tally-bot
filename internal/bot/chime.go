@@ -8,7 +8,6 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"tally-bot/internal/hook"
-	"tally-bot/internal/logging"
 	"tally-bot/internal/rules"
 )
 
@@ -41,9 +40,6 @@ func (b *Bot) watchChimes(e *events.GuildMessageCreate) {
 	}
 	slog.Info("hook: chime", "reason", c.Reason, "channel", c.Channel, "message", c.Message)
 	go b.typing.start(c.Channel)
-	go func() {
-		if err := b.hook(c); err != nil {
-			slog.Warn("hook: not delivered", logging.KeyErr, err)
-		}
-	}()
+	b.dispatch(c, CleanroomJob{Trigger: hook.ChimeAlarm, Channel: c.Channel, Message: c.Message, Author: c.Author,
+		Intent: "chime in unasked (" + string(c.Reason) + ") only if there is something real to add"})
 }

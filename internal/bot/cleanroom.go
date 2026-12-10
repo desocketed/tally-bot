@@ -1,0 +1,229 @@
+package bot
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/disgoorg/snowflake/v2"
+
+	"tally-bot/internal/hook"
+	"tally-bot/internal/logging"
+)
+
+// A cleanroom run gets CleanroomTimeout; at most CleanroomSlots run at once,
+// and one per channel.
+const (
+	CleanroomTimeout = 120 * time.Second
+	CleanroomSlots   = 2
+)
+
+// Outcomes of a cleanroom run, as reported in the discord-replied alarm.
+const (
+	OutcomePosted   = "posted"
+	OutcomeReacted  = "reacted"
+	OutcomeSilent   = "silent"
+	OutcomeSkip     = "skip"
+	OutcomeApproval = "needs_approval"
+	OutcomeTimeout  = "timeout"
+	OutcomeError    = "error"
+)
+
+// CleanroomJob is one message the cleanroom decides on, ids only.
+type CleanroomJob struct {
+	Trigger                  string // hook.MentionAlarm or hook.ChimeAlarm
+	Channel, Message, Author snowflake.ID
+	Addressed                bool
+	Intent                   string
+}
+
+// CleanroomResult is how a run ended; Reply is the posted message, if any.
+type CleanroomResult struct {
+	Outcome string
+	Reply   snowflake.ID
+}
+
+// CleanroomRunner runs the cleanroom on j and returns once it is done or ctx ends.
+type CleanroomRunner func(ctx context.Context, j CleanroomJob) CleanroomResult
+
+// cleanroom runs jobs with at most slots at once and one per channel. A job
+// for a busy channel waits; a newer one for the same channel replaces it.
+type cleanroom struct {
+	run     CleanroomRunner
+	done    func(CleanroomJob, CleanroomResult, time.Duration)
+	timeout time.Duration
+	slots   int
+
+	mu      sync.Mutex
+	running int
+	busy    map[snowflake.ID]bool
+	pending map[snowflake.ID]CleanroomJob
+	order   []snowflake.ID // channels with a pending job, oldest first
+}
+
+func newCleanroom(run CleanroomRunner, done func(CleanroomJob, CleanroomResult, time.Duration)) *cleanroom {
+	return &cleanroom{run: run, done: done, timeout: CleanroomTimeout, slots: CleanroomSlots,
+		busy: map[snowflake.ID]bool{}, pending: map[snowflake.ID]CleanroomJob{}}
+}
+
+func (c *cleanroom) submit(j CleanroomJob) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if old, ok := c.pending[j.Channel]; ok {
+		slog.Info("cleanroom: dropped for a newer message", "channel", j.Channel.String(), "message", old.Message.String())
+	} else {
+		c.order = append(c.order, j.Channel)
+	}
+	c.pending[j.Channel] = j
+	c.pump()
+}
+
+// pump starts pending jobs while slots are free; c.mu is held.
+func (c *cleanroom) pump() {
+	for c.running < c.slots {
+		i := -1
+		for k, ch := range c.order {
+			if !c.busy[ch] {
+				i = k
+				break
+			}
+		}
+		if i < 0 {
+			return
+		}
+		ch := c.order[i]
+		c.order = append(c.order[:i], c.order[i+1:]...)
+		j := c.pending[ch]
+		delete(c.pending, ch)
+		c.busy[ch] = true
+		c.running++
+		go c.exec(j)
+	}
+}
+
+func (c *cleanroom) exec(j CleanroomJob) {
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	res := c.run(ctx, j)
+	cancel()
+	c.done(j, res, time.Since(start))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.busy, j.Channel)
+	c.running--
+	c.pump()
+}
+
+// UseCleanroom makes the bot run the cleanroom itself on a mention or chime,
+// instead of raising those alarms, and tell the manager the outcome only.
+func (b *Bot) UseCleanroom(run CleanroomRunner) {
+	b.cleanroom = newCleanroom(run, b.cleanroomDone)
+}
+
+// dispatch hands an alarm-worthy message to the cleanroom when it is on, else
+// raises the alarm.
+func (b *Bot) dispatch(a hook.Alarm, j CleanroomJob) {
+	if b.cleanroom != nil {
+		b.cleanroom.submit(j)
+		return
+	}
+	go func() {
+		if err := b.hook(a); err != nil {
+			slog.Warn("hook: not delivered", logging.KeyErr, err)
+		}
+	}()
+}
+
+func (b *Bot) cleanroomDone(j CleanroomJob, r CleanroomResult, took time.Duration) {
+	b.typing.stop(j.Channel)
+	slog.Info("cleanroom: done", "outcome", r.Outcome, "trigger", j.Trigger, "channel", j.Channel.String(),
+		"message", j.Message.String(), "reply", r.Reply.String(), "took", took.Round(time.Millisecond).String(),
+		"since_message", time.Since(j.Message.Time()).Round(time.Millisecond).String())
+	if b.hook == nil {
+		return
+	}
+	a := hook.Replied{Trigger: j.Trigger, Outcome: r.Outcome, Channel: j.Channel, Message: j.Message, Reply: r.Reply, Took: took}
+	if err := b.hook(a); err != nil {
+		slog.Warn("hook: not delivered", logging.KeyErr, err)
+	}
+}
+
+// ExecCleanroom runs the cleanroom program at path. Its exit status says the
+// outcome; on a post its last output line is the new message's id. Nothing it
+// prints is logged but its run id, so no message text reaches the log.
+func ExecCleanroom(path string) CleanroomRunner {
+	return func(ctx context.Context, j CleanroomJob) CleanroomResult {
+		var args []string
+		if j.Addressed {
+			args = append(args, "--addressed")
+		}
+		args = append(args, "--author", j.Author.String(), j.Channel.String(), j.Message.String(), j.Intent)
+		cmd := exec.CommandContext(ctx, path, args...)
+		var out, errOut bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errOut
+		// Kill the whole group: the model calls are children of nu.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.WaitDelay = 5 * time.Second
+		err := cmd.Run()
+		code := 0
+		var ee *exec.ExitError
+		switch {
+		case errors.As(err, &ee):
+			code = ee.ExitCode()
+		case err != nil:
+			code = -1
+		}
+		r := cleanroomResult(ctx.Err() != nil, code, out.String())
+		if r.Outcome == OutcomeError || r.Outcome == OutcomeTimeout {
+			slog.Warn("cleanroom: failed", "outcome", r.Outcome, "code", code, "run", runID(errOut.String()), logging.KeyErr, err)
+		}
+		return r
+	}
+}
+
+// cleanroomResult maps the cleanroom's exit code and output to an outcome.
+func cleanroomResult(timedOut bool, code int, out string) CleanroomResult {
+	if timedOut {
+		return CleanroomResult{Outcome: OutcomeTimeout}
+	}
+	switch code {
+	case 0:
+		lines := strings.Fields(strings.TrimSpace(out))
+		last := ""
+		if len(lines) > 0 {
+			last = lines[len(lines)-1]
+		}
+		if id, err := strconv.ParseUint(last, 10, 64); err == nil {
+			return CleanroomResult{Outcome: OutcomePosted, Reply: snowflake.ID(id)}
+		}
+		if strings.Contains(out, "reacted") {
+			return CleanroomResult{Outcome: OutcomeReacted}
+		}
+		return CleanroomResult{Outcome: OutcomePosted}
+	case 2:
+		return CleanroomResult{Outcome: OutcomeSilent}
+	case 3:
+		return CleanroomResult{Outcome: OutcomeApproval}
+	case 4:
+		return CleanroomResult{Outcome: OutcomeSkip}
+	}
+	return CleanroomResult{Outcome: OutcomeError}
+}
+
+// runID is the cleanroom's "RUN: <id>" from its stderr, for the log.
+func runID(stderr string) string {
+	for _, l := range strings.Split(stderr, "\n") {
+		if id, ok := strings.CutPrefix(l, "RUN: "); ok {
+			return strings.TrimSpace(id)
+		}
+	}
+	return ""
+}

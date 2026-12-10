@@ -80,6 +80,9 @@ type Bot struct {
 	botWatch *hook.BotWatch
 	chimes   *hook.ChimeWatch
 	typing   *typer // shows the bot typing once an alarm is raised
+	// nil: mentions and chimes are alarms for the manager; else the bot runs
+	// the cleanroom on them itself
+	cleanroom *cleanroom
 
 	music *musicLinks // nil: music links are ignored
 
@@ -318,11 +321,8 @@ func (b *Bot) forward(e *events.GuildMessageCreate) {
 		return
 	}
 	go b.typing.start(ev.Channel)
-	go func() {
-		if err := b.hook(ev); err != nil {
-			slog.Warn("hook: not delivered", logging.KeyErr, err)
-		}
-	}()
+	b.dispatch(ev, CleanroomJob{Trigger: hook.MentionAlarm, Channel: ev.Channel, Message: ev.Message, Author: ev.Author,
+		Addressed: true, Intent: "reply to a " + string(ev.Kind) + " of Tally"})
 }
 
 func toMessage(m discord.Message) suggest.Message {
