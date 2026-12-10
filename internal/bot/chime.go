@@ -40,6 +40,7 @@ func (b *Bot) watchChimes(e *events.GuildMessageCreate) {
 		return
 	}
 	slog.Info("hook: chime", "reason", c.Reason, "channel", c.Channel, "message", c.Message)
+	go b.typing.start(c.Channel)
 	go func() {
 		if err := b.hook(c); err != nil {
 			slog.Warn("hook: not delivered", logging.KeyErr, err)

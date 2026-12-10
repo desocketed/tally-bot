@@ -46,6 +46,7 @@ type API interface {
 	CreateDMChannel(user snowflake.ID, opts ...rest.RequestOpt) (*discord.DMChannel, error)
 	GetMessages(channel, around, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error)
 	UpdateInteractionResponse(app snowflake.ID, token string, m discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
+	SendTyping(channel snowflake.ID, opts ...rest.RequestOpt) error
 	GetAuditLog(guild, user snowflake.ID, action discord.AuditLogEvent, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) (*discord.AuditLog, error)
 }
 
@@ -77,6 +78,7 @@ type Bot struct {
 	limiter  *hook.Limiter
 	botWatch *hook.BotWatch
 	chimes   *hook.ChimeWatch
+	typing   *typer // shows the bot typing once an alarm is raised
 
 	music *musicLinks // nil: music links are ignored
 
@@ -92,7 +94,9 @@ type Bot struct {
 }
 
 func New(api API, st *store.Store, clock scheduler.Clock) *Bot {
-	return &Bot{api: api, st: st, clock: clock, sched: scheduler.New(clock), cmd: command.Path{Top: command.DefaultName}}
+	b := &Bot{api: api, st: st, clock: clock, sched: scheduler.New(clock), cmd: command.Path{Top: command.DefaultName}}
+	b.typing = newTyper(func(c snowflake.ID) error { return api.SendTyping(c) }, clock)
+	return b
 }
 
 // SetCommand sets where the create command is routed.
@@ -230,6 +234,9 @@ func (b *Bot) EnableSuggest(s Suggester, buf *suggest.Buffer, n int) {
 // OnMessage buffers a guild message for the next suggestion; text stays in memory.
 func (b *Bot) OnMessage(e *events.GuildMessageCreate) {
 	m := e.Message
+	if self := selfID(e.Client()); self != 0 && m.Author.ID == self {
+		b.typing.stop(e.ChannelID)
+	}
 	b.maybeSettings(e)
 	b.forward(e)
 	b.watchBots(e)
@@ -299,6 +306,7 @@ func (b *Bot) forward(e *events.GuildMessageCreate) {
 		slog.Info("hook: rate limited", "channel", ev.Channel.String(), "author", ev.Author.String())
 		return
 	}
+	go b.typing.start(ev.Channel)
 	go func() {
 		if err := b.hook(ev); err != nil {
 			slog.Warn("hook: not delivered", logging.KeyErr, err)

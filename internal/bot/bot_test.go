@@ -72,6 +72,8 @@ func (f *fakeAPI) GetMessages(_, _, _, _ snowflake.ID, _ int, _ ...rest.RequestO
 	return f.history, f.historyErr
 }
 
+func (f *fakeAPI) SendTyping(snowflake.ID, ...rest.RequestOpt) error { return nil }
+
 func (f *fakeAPI) GetAuditLog(_, _ snowflake.ID, _ discord.AuditLogEvent, _, _ snowflake.ID, _ int, _ ...rest.RequestOpt) (*discord.AuditLog, error) {
 	return &discord.AuditLog{}, nil
 }
