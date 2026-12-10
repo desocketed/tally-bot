@@ -176,39 +176,57 @@ func (c *Client) lookup(ctx context.Context, link string) (Result, time.Duration
 		return r, 0, err
 	}
 	r.Track = t
-	body, found, pause, err = c.do(ctx, http.MethodPost, searchURL, searchBody(searchQuery(t)))
-	if err != nil || !found {
+	s, ok, pause, err := c.search(ctx, t)
+	if err != nil || !ok {
 		return r, pause, err
-	}
-	songs, err := ParseSearch(body)
-	if err != nil {
-		return r, 0, err
-	}
-	s, ok := Match(t, songs)
-	if !ok {
-		return r, 0, nil
 	}
 	return r, max(pause, c.catalogs(ctx, &r, s)), nil
 }
 
+// search finds t among YouTube Music's songs, keeping only what Match is
+// sure of.
+func (c *Client) search(ctx context.Context, t Track) (Song, bool, time.Duration, error) {
+	body, found, pause, err := c.do(ctx, http.MethodPost, searchURL, searchBody(searchQuery(t)))
+	if err != nil || !found {
+		return Song{}, false, pause, err
+	}
+	songs, err := ParseSearch(body)
+	if err != nil {
+		return Song{}, false, 0, err
+	}
+	s, ok := Match(t, songs)
+	return s, ok, 0, nil
+}
+
 // lookupVideo looks a posted YouTube video up: YouTube Music's watch queue
-// must class it as a music track (Song.Official), and then names it. Any
-// other video is not found, logged at debug level only.
+// names it, and an official track (Song.Official) is the match itself. An
+// upload (an artist's own channel, a lyric video) is searched for among the
+// songs by its title and channel, so it matches only when Match is sure the
+// channel is the track's artist and the title the same version; covers and
+// other videos stay unfound, logged at debug level only.
 func (c *Client) lookupVideo(ctx context.Context, r Result, videoID string) (Result, time.Duration, error) {
 	body, found, pause, err := c.do(ctx, http.MethodPost, nextURL, nextBody(videoID))
 	if err != nil || !found {
 		return r, pause, err
 	}
 	s, err := ParseNext(body, videoID)
-	if errors.Is(err, ErrNoTrack) || err == nil && !s.Official() {
-		slog.Debug("music: not a music track", "video", videoID, "type", s.VideoType)
+	if errors.Is(err, ErrNoTrack) {
+		slog.Debug("music: not a music track", "video", videoID)
 		return r, 0, nil
 	}
 	if err != nil {
 		return r, 0, err
 	}
+	if !s.Official() {
+		var ok bool
+		s, ok, pause, err = c.search(ctx, Track{Title: s.Title, Artist: strings.Join(s.Artists, ", ")})
+		if err != nil || !ok {
+			slog.Debug("music: upload matches no track", "video", videoID, logging.KeyErr, err)
+			return r, pause, err
+		}
+	}
 	r.Track = Track{Title: s.Title, Artist: strings.Join(s.Artists, ", ")}
-	return r, c.catalogs(ctx, &r, s), nil
+	return r, max(pause, c.catalogs(ctx, &r, s)), nil
 }
 
 // catalogs records s as r's YouTube match, then searches the keyless

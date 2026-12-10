@@ -101,6 +101,8 @@ func videoClient(t *testing.T, videoID, file string) (*Client, *[]string) {
 				t.Errorf("next body %+v (%v)", body, err)
 			}
 			w.Write(fixture(t, file))
+		case r.Method == http.MethodPost && r.URL.Path == "/music.youtube.com/youtubei/v1/search":
+			w.Write(fixture(t, "ytm_search.json"))
 		case r.URL.Path == "/itunes.apple.com/search":
 			w.Write(fixture(t, "itunes_search.json"))
 		case r.URL.Path == "/api.deezer.com/search" && r.URL.Query().Get("q") == `artist:"Rick Astley" track:"Never Gonna Give You Up"`:
@@ -140,9 +142,30 @@ func TestResolveYouTubeUpload(t *testing.T) {
 	c, seen := videoClient(t, "uGcVideo123", "ytm_next_ugc.json")
 	r, err := c.Resolve(context.Background(), "https://www.youtube.com/watch?v=uGcVideo123")
 	if err != nil || r.Found || len(r.Links) != 1 || r.Track != (Track{}) {
-		t.Errorf("an upload was taken as a track: %+v %v", r, err)
+		t.Errorf("a cover was taken as the track: %+v %v", r, err)
 	}
-	if len(*seen) != 1 {
-		t.Errorf("requests %v, want the watch queue only", *seen)
+	if want := []string{"/music.youtube.com/youtubei/v1/next", "/music.youtube.com/youtubei/v1/search"}; !slices.Equal(*seen, want) {
+		t.Errorf("requests %v, want %v", *seen, want)
+	}
+}
+
+// An artist's own upload (a UGC video on their channel, featured artist in
+// the title) is matched to the official song through the songs search.
+func TestResolveYouTubeArtistUpload(t *testing.T) {
+	for _, link := range []string{"https://youtu.be/aRtistUp001", "https://www.youtube.com/watch?v=aRtistUp001&si=x"} {
+		c, _ := videoClient(t, "aRtistUp001", "ytm_next_ugc_artist.json")
+		r, err := c.Resolve(context.Background(), link)
+		if err != nil || !r.Found {
+			t.Fatalf("%s: %+v %v", link, r, err)
+		}
+		want := map[Service]string{
+			YouTubeMusic: YouTubeMusicURL("lYBUbBu4W08"),
+			Apple:        "https://music.apple.com/us/album/never-gonna-give-you-up/1559885420?i=1559885421",
+			Deezer:       "https://www.deezer.com/track/3786363472",
+		}
+		if r.Key != "yt:aRtistUp001" || r.From != YouTubeMusic || r.YouTube.URL != WatchURL("lYBUbBu4W08") ||
+			r.Track != (Track{Title: "Never Gonna Give You Up", Artist: "Rick Astley"}) || !maps.Equal(r.Links, want) {
+			t.Errorf("%s: %+v", link, r)
+		}
 	}
 }
