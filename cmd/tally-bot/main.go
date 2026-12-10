@@ -142,7 +142,8 @@ func run(path string) error {
 			return err
 		}
 		b.UseMusic(pg.Music{Resolver: music.NewClient(), Keyed: music.NewKeyedClients(),
-			Prefs: prefs, Keys: keys, Requests: requests})
+			Prefs: prefs, Keys: keys, Requests: requests,
+			NotMusic: music.OpenNotMusic(cfg.NotMusicFile)})
 		slog.Info("music wired")
 	}
 

@@ -3,6 +3,7 @@
 package music
 
 import (
+	"log/slog"
 	"net/url"
 	"slices"
 	"strings"
@@ -70,15 +71,20 @@ type Skipped struct {
 }
 
 // FirstSkipped is the first URL in text that Find (or FindWithYouTube)
-// passes over, and why; false when there is none.
-func FirstSkipped(text string, youTube bool) (Skipped, bool) {
+// passes over, and why; false when there is none. A link of an unrecognised
+// host for which notMusic (may be nil) says true is not counted.
+func FirstSkipped(text string, youTube bool, notMusic func(host string) bool) (Skipped, bool) {
 	for _, raw := range urls(text) {
 		if _, ok, known := classify(raw, youTube); !ok {
-			r := UnknownHost
 			if known {
-				r = NotATrack
+				return Skip(raw, NotATrack), true
 			}
-			return Skip(raw, r), true
+			s := Skip(raw, UnknownHost)
+			if notMusic != nil && notMusic(s.Host) {
+				slog.Debug("music: link host listed as not music", "host", s.Host, "shape", s.Shape)
+				continue
+			}
+			return s, true
 		}
 	}
 	return Skipped{}, false

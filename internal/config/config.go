@@ -36,6 +36,10 @@ type Config struct {
 	// intent); the rules say where. Default $TALLY_BOT_MUSIC=1.
 	Music bool `toml:"music"`
 
+	// NotMusicFile lists link hosts judged not music (see music.NotMusic).
+	// Default $TALLY_BOT_MUSIC_NOT_MUSIC.
+	NotMusicFile string `toml:"not_music_file"`
+
 	// PresenceFile is the optional JSON file supplying the bot's status text;
 	// DenyFile lists substrings it may never contain. Without a deny file the
 	// text file is ignored and only the built-in lines are used. Defaults
@@ -70,6 +74,7 @@ func Load(path string) (*Config, error) {
 		PresenceFile: filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), "presence.json"),
 		DenyFile:     Getenv("TALLY_BOT_DENY_FILE"),
 		Music:        Getenv("TALLY_BOT_MUSIC") == "1",
+		NotMusicFile: Getenv("TALLY_BOT_MUSIC_NOT_MUSIC"),
 	}
 	c.Suggest = Suggest{
 		Enabled:  Getenv("TALLY_BOT_SUGGEST") == "1",

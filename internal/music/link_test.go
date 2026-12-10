@@ -62,7 +62,7 @@ func TestFirstSkipped(t *testing.T) {
 		{"no links", "no links here", false, Skipped{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got, ok := FirstSkipped(tc.text, tc.youTube); got != tc.want || ok != tc.ok {
+			if got, ok := FirstSkipped(tc.text, tc.youTube, nil); got != tc.want || ok != tc.ok {
 				t.Errorf("FirstSkipped(%q) = %+v %v, want %+v %v", tc.text, got, ok, tc.want, tc.ok)
 			}
 		})

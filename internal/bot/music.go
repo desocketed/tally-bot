@@ -33,6 +33,8 @@ type Music struct {
 	Keys  *music.Keys
 	// Requests holds the "Other service…" requests; nil turns them off.
 	Requests *music.Requests
+	// NotMusic lists link hosts judged not music: they raise no alarm. May be nil.
+	NotMusic *music.NotMusic
 	// Beta lists the channels (or threads) that get the v2 reply and where
 	// the v2 interactions work. They count as music channels too.
 	Beta []snowflake.ID
@@ -106,7 +108,7 @@ func (b *Bot) musicSkipped(channel snowflake.ID, m discord.Message) {
 	if b.music == nil || !b.modeIn(rules.Music, channel).On() {
 		return
 	}
-	if s, ok := music.FirstSkipped(m.Content, b.inBeta(channel)); ok {
+	if s, ok := music.FirstSkipped(m.Content, b.inBeta(channel), b.music.NotMusic.Has); ok {
 		b.reportIgnored(channel, m, s)
 	}
 }

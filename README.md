@@ -131,6 +131,14 @@ without a ping, holding the track's official YouTube video
 Albums, playlists and YouTube links are ignored. With no `music` rule the
 feature stays off.
 
+A link nobody replies to alarms the hook once per message. Hosts already
+investigated and judged not music can be listed in a plain text file named by
+`TALLY_BOT_MUSIC_NOT_MUSIC` (or `not_music_file` in the config): one host per
+line, `#` comments and a trailing note allowed, case-insensitive, subdomains
+match (`example.com` covers `www.example.com`). The file is re-read when it
+changes. A listed host raises no alarm and is logged at debug level; only the
+`unrecognised-host` reason is affected.
+
 No API keys: the title and artist come from the link's service (Spotify and
 Tidal page meta tags, the iTunes Lookup API, the Deezer API, SoundCloud
 oEmbed), then YouTube Music's own web search, filtered to songs, finds the
