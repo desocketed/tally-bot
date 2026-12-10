@@ -24,6 +24,11 @@ func init() {
 	tracks["yt:aloneOnYTM0"] = found("yt:aloneOnYTM0", music.YouTubeMusic, "https://www.youtube.com/watch?v=aloneOnYTM0", map[music.Service]string{
 		music.YouTubeMusic: "https://music.youtube.com/watch?v=aloneOnYTM0",
 	})
+	upload := found("yt:aRtistUp001", music.YouTubeMusic, "https://www.youtube.com/watch?v=offSong0001", map[music.Service]string{
+		music.YouTubeMusic: "https://music.youtube.com/watch?v=offSong0001",
+	})
+	upload.Track = music.Track{Title: "daydrinking @ the park", Artist: "takumi"}
+	tracks["yt:aRtistUp001"] = upload
 	tracks["yt:uGcVideo123"] = music.Result{Key: "yt:uGcVideo123", From: music.YouTubeMusic,
 		Links: map[music.Service]string{music.YouTubeMusic: "https://music.youtube.com/watch?v=uGcVideo123"}}
 }
@@ -64,6 +69,25 @@ func TestReplyMusicYouTube(t *testing.T) {
 		}
 		if order, _ := buttons(t, s.Components); strings.Join(order, ",") != tc.buttons {
 			t.Errorf("%s: buttons %v", tc.link, order)
+		}
+	}
+}
+
+// An artist's upload matched to the official song on YouTube Music alone is
+// still posted: that song's link is not the posted video.
+func TestReplyMusicYouTubeArtistUpload(t *testing.T) {
+	for _, l := range []string{"https://youtu.be/aRtistUp001", "https://music.youtube.com/watch?v=aRtistUp001"} {
+		b, api := musicBot(t)
+		b.replyMusic(allowed, msg(9, l), []string{l})
+		if len(api.sent) != 1 {
+			t.Fatalf("%s: %d messages", l, len(api.sent))
+		}
+		s := api.sent[0].msg
+		if s.Content != "🎵 daydrinking @ the park — takumi" {
+			t.Errorf("%s: content %q", l, s.Content)
+		}
+		if order, _ := buttons(t, s.Components); len(order) == 0 || order[0] != "YouTube Music" {
+			t.Errorf("%s: buttons %v", l, order)
 		}
 	}
 }

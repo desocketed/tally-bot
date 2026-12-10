@@ -148,7 +148,8 @@ func (b *Bot) replyMusicV1(channel snowflake.ID, m discord.Message, links []stri
 // A posted YouTube video already plays inline, so its reply is the track's
 // name, without a link, and the row; YouTube Music is left out of it when
 // the post was a YouTube Music link. With no other service matched, nothing
-// is posted.
+// is posted, unless the post was an upload matched to a different, official
+// video: then the row's YouTube Music link is the song's own.
 func (b *Bot) replyMusic(channel snowflake.ID, m discord.Message, links []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), MusicBudget)
 	defer cancel()
@@ -166,11 +167,14 @@ func (b *Bot) replyMusic(channel snowflake.ID, m discord.Message, links []string
 		found, keyed := b.music.keyedLinks(ctx, r)
 		content := r.YouTube.URL
 		if r.From == music.YouTubeMusic {
-			if music.OnYouTubeMusic(l) {
+			// An upload matched to the official song: its YouTube Music
+			// link is news, unlike the posted video's own.
+			own := r.Key == music.Key(r.YouTube.URL)
+			if own && music.OnYouTubeMusic(l) {
 				r.Links = maps.Clone(r.Links)
 				delete(r.Links, music.YouTubeMusic)
 			}
-			if !matchedElsewhere(r, found) {
+			if own && !matchedElsewhere(r, found) {
 				continue
 			}
 			content = "🎵 " + r.Track.Title + " — " + r.Track.Artist
