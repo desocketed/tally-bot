@@ -105,7 +105,7 @@ func videoClient(t *testing.T, videoID, file string) (*Client, *[]string) {
 			w.Write(fixture(t, "ytm_search.json"))
 		case r.URL.Path == "/itunes.apple.com/search":
 			w.Write(fixture(t, "itunes_search.json"))
-		case r.URL.Path == "/api.deezer.com/search" && r.URL.Query().Get("q") == `artist:"Rick Astley" track:"Never Gonna Give You Up"`:
+		case r.URL.Path == "/api.deezer.com/search" && r.URL.Query().Get("q") == "Rick Astley Never Gonna Give You Up":
 			w.Write(fixture(t, "deezer_search.json"))
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL)

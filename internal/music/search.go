@@ -38,10 +38,10 @@ func ParseITunesSearch(b []byte) ([]Candidate, error) {
 	return out, nil
 }
 
-// DeezerSearchURL is Deezer's keyless search, fielded on artist and track.
+// DeezerSearchURL is Deezer's keyless search with the plain query: its
+// fielded artist:/track: search misses tracks the plain one finds first.
 func DeezerSearchURL(t Track) string {
-	q := `artist:"` + artists(t.Artist)[0] + `" track:"` + baseTitle(t.Title) + `"`
-	return "https://api.deezer.com/search?" + url.Values{"q": {q}, "limit": {"5"}}.Encode()
+	return "https://api.deezer.com/search?" + url.Values{"q": {searchQuery(t)}, "limit": {"5"}}.Encode()
 }
 
 // ParseDeezerSearch reads a Deezer search answer as candidates, in order.

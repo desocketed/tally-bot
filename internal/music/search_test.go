@@ -34,6 +34,22 @@ func TestDeezerSearch(t *testing.T) {
 	}
 }
 
+// Deezer's fielded search misses tracks like this one that its plain search
+// finds first, so the query is the plain one.
+func TestDeezerSearchPlainQuery(t *testing.T) {
+	park := Track{Title: "daydrinking @ the park", Artist: "takumi"}
+	if u := DeezerSearchURL(park); !strings.Contains(u, "q=takumi+daydrinking+%40+the+park") {
+		t.Error(u)
+	}
+	cands := []Candidate{
+		{Title: "daydrinking @ the park", Artists: []string{"TAKUMI"}, URL: "https://www.deezer.com/track/1"},
+		{Title: "daydrinking @ the park (Instrumental)", Artists: []string{"TAKUMI"}, URL: "https://www.deezer.com/track/2"},
+	}
+	if c, ok := Best(park, cands); !ok || c.URL != "https://www.deezer.com/track/1" {
+		t.Errorf("got %+v %v", c, ok)
+	}
+}
+
 func TestBestStrict(t *testing.T) {
 	cases := []struct {
 		name  string
