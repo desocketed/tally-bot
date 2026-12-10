@@ -56,8 +56,8 @@ re-register; Discord can take a moment to show the change.
 
 ## Rules
 
-Every feature is a module: `ping-groups`, `music`, `hook` (mention hook) and
-`suggestions`. A rules file says where each one is on. It is required: point
+Every feature is a module: `ping-groups`, `music`, `hook` (mention hook),
+`suggestions` and `chime` (unaddressed messages to the hook). A rules file says where each one is on. It is required: point
 `rules_file` (or `TALLY_BOT_RULES`; on NixOS `services.tally-bot.rulesFile`)
 at it. The file is re-read every few seconds: an edit takes effect without a
 restart, and an invalid edit is logged as a warning and the old rules stay.
@@ -120,6 +120,15 @@ under it) within 3 minutes, a `discord-bots` alarm goes to the same target:
 conversation only through the cleanroom`. At most one per channel per 10
 minutes, and none within 5 minutes of the bot's own post there. Ids only, kept
 in memory.
+
+Where the rules turn both `hook` and `chime` on (`chime` is set in the rules
+file only; the settings panel has no room for it), a human message that does
+not ping or reply to the bot can raise a `discord-chime` alarm:
+`discord-chime: reason=<name|sample> channel=<id> message=<id> author=<id>;
+fetch the text only through the cleanroom`. `name` is a message holding the
+word "tally" (any case, not inside another word), at most once per channel
+per 10 minutes; `sample` is one message per channel per hour after the last
+chime there, the first an hour after the channel is first seen.
 
 ## Music links (optional, off by default)
 

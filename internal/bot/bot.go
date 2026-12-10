@@ -76,6 +76,7 @@ type Bot struct {
 	hookOnly []snowflake.ID
 	limiter  *hook.Limiter
 	botWatch *hook.BotWatch
+	chimes   *hook.ChimeWatch
 
 	music *musicLinks // nil: music links are ignored
 
@@ -232,6 +233,7 @@ func (b *Bot) OnMessage(e *events.GuildMessageCreate) {
 	b.maybeSettings(e)
 	b.forward(e)
 	b.watchBots(e)
+	b.watchChimes(e)
 	b.musicSkipped(e.ChannelID, m)
 	if links := b.musicLinks(e.ChannelID, m); len(links) > 0 {
 		if b.inBeta(e.ChannelID) {
@@ -260,7 +262,7 @@ func (b *Bot) EnableHook(send hook.Sender, channels ...snowflake.ID) {
 // UseHook wires the mention hook up and leaves where it acts to the rules
 // (SetRules).
 func (b *Bot) UseHook(send hook.Sender) {
-	b.hook, b.limiter, b.botWatch = send, hook.NewLimiter(), hook.NewBotWatch()
+	b.hook, b.limiter, b.botWatch, b.chimes = send, hook.NewLimiter(), hook.NewBotWatch(), hook.NewChimeWatch()
 }
 
 // KeepBotAlarms persists the bot-conversation alarm times in path.
