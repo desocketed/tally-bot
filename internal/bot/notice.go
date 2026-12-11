@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/disgoorg/disgo/rest"
+
 	"tally-bot/internal/button"
 	"tally-bot/internal/group"
 )
@@ -36,6 +38,21 @@ func fail(err error) string {
 		return notice("Unknown choice", "Try again.")
 	}
 	return notice("Something went wrong", "Try again.")
+}
+
+// createFailure explains why a group could not be created. Discord answers a
+// missing permission, missing access and a role above the bot's own with 50013
+// or 50001, so those name what the server must grant; only the rest is worth
+// a retry.
+func createFailure(err error) string {
+	const problem = "Could not create the group"
+	switch {
+	case errors.Is(err, errRoleCap):
+		return notice(problem, "This server is too close to Discord's 250-role limit.")
+	case rest.IsJSONErrorCode(err, rest.JSONErrorCodeLackPermissionsToPerformAction, rest.JSONErrorCodeMissingAccess):
+		return notice(problem, "Tally needs the Manage Roles permission, and its role must sit above the ping-group roles.")
+	}
+	return notice(problem, "Try again in a moment.")
 }
 
 // short prints 15m, 1h or 72h rather than 15m0s or 1h0m0s.

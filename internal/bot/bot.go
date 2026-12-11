@@ -436,7 +436,7 @@ func (b *Bot) create(e *events.ModalSubmitInteractionCreate) {
 	}
 	if err := b.start(&g); err != nil {
 		slog.Warn("create group", logging.KeyGuild, g.Guild, logging.KeyErr, err)
-		answer = notice("Could not create the group", "Try again in a moment.")
+		answer = createFailure(err)
 	}
 	if _, err := e.Client().Rest.UpdateInteractionResponse(e.ApplicationID(), e.Token(),
 		discord.MessageUpdate{Content: &answer, AllowedMentions: &discord.AllowedMentions{}}); err != nil {
