@@ -234,7 +234,7 @@ func TestCleanroomResult(t *testing.T) {
 		out      string
 		want     CleanroomResult
 	}{
-		{false, 0, "LEAK: clean\n1234567890\n", CleanroomResult{OutcomePosted, 1234567890}},
+		{false, 0, "LEAK: clean\n1234567890\n", CleanroomResult{Outcome: OutcomePosted, Reply: 1234567890}},
 		{false, 0, "reacted 👍\n", CleanroomResult{Outcome: OutcomeReacted}},
 		{false, 2, "SILENT: x", CleanroomResult{Outcome: OutcomeSilent}},
 		{false, 3, "", CleanroomResult{Outcome: OutcomeApproval}},
@@ -260,7 +260,7 @@ func TestExecCleanroom(t *testing.T) {
 	args := filepath.Join(dir, "args")
 	post := script("post", `printf '%s\n' "$@" > `+args+`; echo "RUN: r1" >&2; echo 555`)
 	j := CleanroomJob{Channel: 1, Message: 2, Author: 3, Addressed: true, Intent: "say hi"}
-	if r := ExecCleanroom(post)(context.Background(), j); r != (CleanroomResult{OutcomePosted, 555}) {
+	if r := ExecCleanroom(post)(context.Background(), j); r != (CleanroomResult{Outcome: OutcomePosted, Reply: 555}) {
 		t.Errorf("post: %+v", r)
 	}
 	b, _ := os.ReadFile(args)

@@ -259,6 +259,15 @@ func (b *Bot) OnMessage(e *events.GuildMessageCreate) {
 	b.buf.Add(e.ChannelID, toMessage(m))
 }
 
+// OnMessageUpdate follows an edited message the cleanroom is answering or has
+// answered: its job restarts on the new text, or the earlier reply is changed.
+func (b *Bot) OnMessageUpdate(e *events.GuildMessageUpdate) {
+	if b.cleanroom == nil {
+		return
+	}
+	b.cleanroom.edit(e.ChannelID, e.MessageID, e.Message.Content)
+}
+
 // EnableHook forwards each mention of the bot, or reply to it, in channels and
 // only there, through send. Without channels it stays off.
 func (b *Bot) EnableHook(send hook.Sender, channels ...snowflake.ID) {
@@ -322,7 +331,7 @@ func (b *Bot) forward(e *events.GuildMessageCreate) {
 	}
 	go b.typing.start(ev.Channel)
 	b.dispatch(ev, CleanroomJob{Trigger: hook.MentionAlarm, Channel: ev.Channel, Message: ev.Message, Author: ev.Author,
-		Addressed: true, Intent: "reply to a " + string(ev.Kind) + " of Tally"})
+		Addressed: true, Content: e.Message.Content, Intent: "reply to a " + string(ev.Kind) + " of Tally"})
 }
 
 func toMessage(m discord.Message) suggest.Message {

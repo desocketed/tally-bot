@@ -100,6 +100,7 @@ func run(path string) error {
 		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagGuilds|cache.FlagChannels|cache.FlagRoles|cache.FlagMembers),
 			cache.WithMemberCachePolicy(onlyMember(selfFromToken(cfg.Token)))),
 		bot.WithEventListenerFunc(func(e *events.GuildMessageCreate) { b.OnMessage(e) }),
+		bot.WithEventListenerFunc(func(e *events.GuildMessageUpdate) { b.OnMessageUpdate(e) }),
 		bot.WithEventListenerFunc(func(e *events.ApplicationCommandInteractionCreate) { b.OnCommand(e) }),
 		bot.WithEventListenerFunc(func(e *events.ComponentInteractionCreate) { b.OnComponent(e) }),
 		bot.WithEventListenerFunc(func(e *events.ModalSubmitInteractionCreate) { b.OnModal(e) }),

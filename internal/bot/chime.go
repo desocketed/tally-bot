@@ -40,6 +40,6 @@ func (b *Bot) watchChimes(e *events.GuildMessageCreate) {
 	}
 	slog.Info("hook: chime", "reason", c.Reason, "channel", c.Channel, "message", c.Message)
 	go b.typing.start(c.Channel)
-	b.dispatch(c, CleanroomJob{Trigger: hook.ChimeAlarm, Channel: c.Channel, Message: c.Message, Author: c.Author,
+	b.dispatch(c, CleanroomJob{Trigger: hook.ChimeAlarm, Channel: c.Channel, Message: c.Message, Author: c.Author, Content: e.Message.Content,
 		Intent: "chime in unasked (" + string(c.Reason) + ") only if there is something real to add"})
 }
