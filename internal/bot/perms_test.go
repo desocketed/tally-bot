@@ -9,6 +9,21 @@ import (
 	"tally-bot/internal/rules"
 )
 
+func TestMissing(t *testing.T) {
+	if got := Missing(discord.PermissionAdministrator); got != nil {
+		t.Errorf("admin: %v", got)
+	}
+	all := discord.PermissionManageRoles | discord.PermissionViewChannel | discord.PermissionSendMessages |
+		discord.PermissionAddReactions | discord.PermissionReadMessageHistory
+	if got := Missing(all); got != nil {
+		t.Errorf("all: %v", got)
+	}
+	got := Missing(all &^ discord.PermissionManageRoles &^ discord.PermissionAddReactions)
+	if len(got) != 2 || got[0] != "Manage Roles" || got[1] != "Add Reactions" {
+		t.Errorf("got %v", got)
+	}
+}
+
 func TestCanPost(t *testing.T) {
 	const view, send, threads = discord.PermissionViewChannel, discord.PermissionSendMessages, discord.PermissionSendMessagesInThreads
 	tests := []struct {

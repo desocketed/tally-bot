@@ -104,7 +104,10 @@ func run(path string) error {
 		bot.WithEventListenerFunc(func(e *events.ComponentInteractionCreate) { b.OnComponent(e) }),
 		bot.WithEventListenerFunc(func(e *events.ModalSubmitInteractionCreate) { b.OnModal(e) }),
 		// Startup sweep, per guild once the gateway knows who the bot is.
-		bot.WithEventListenerFunc(func(e *events.GuildReady) { go b.Sweep(e.Client().ID(), e.GuildID) }),
+		bot.WithEventListenerFunc(func(e *events.GuildReady) {
+			pg.CheckGuild(e.Client().Caches, e.GuildID)
+			go b.Sweep(e.Client().ID(), e.GuildID)
+		}),
 	)
 	if err != nil {
 		return err

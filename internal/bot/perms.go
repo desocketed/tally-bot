@@ -1,6 +1,11 @@
 package bot
 
 import (
+	"log/slog"
+	"strings"
+
+	"tally-bot/internal/logging"
+
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 )
@@ -71,4 +76,48 @@ func (p cachePerms) Member(channel snowflake.ID, m discord.Member) (discord.Perm
 		return 0, false
 	}
 	return p.c.MemberPermissionsInChannel(gc, m), true
+}
+
+// needed are the guild permissions the bot works with, named as shown in the
+// warning.
+var needed = []struct {
+	name string
+	perm discord.Permissions
+}{
+	{"Manage Roles", discord.PermissionManageRoles},
+	{"View Channels", discord.PermissionViewChannel},
+	{"Send Messages", discord.PermissionSendMessages},
+	{"Add Reactions", discord.PermissionAddReactions},
+	{"Read Message History", discord.PermissionReadMessageHistory},
+}
+
+// Missing names what the bot lacks of needed in p.
+func Missing(p discord.Permissions) []string {
+	if p.Has(discord.PermissionAdministrator) {
+		return nil
+	}
+	var out []string
+	for _, n := range needed {
+		if !p.Has(n.perm) {
+			out = append(out, n.name)
+		}
+	}
+	return out
+}
+
+// GuildPermCache is the cache part CheckGuild reads.
+type GuildPermCache interface {
+	SelfMember(guild snowflake.ID) (discord.Member, bool)
+	MemberPermissions(member discord.Member) discord.Permissions
+}
+
+// CheckGuild logs one warning listing the permissions the bot lacks in guild.
+func CheckGuild(c GuildPermCache, guild snowflake.ID) {
+	self, ok := c.SelfMember(guild)
+	if !ok {
+		return
+	}
+	if m := Missing(c.MemberPermissions(self)); len(m) > 0 {
+		slog.Warn("missing guild permissions", logging.KeyGuild, guild, "missing", strings.Join(m, ", "))
+	}
 }
