@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,10 +20,12 @@ import (
 )
 
 // A cleanroom run gets CleanroomTimeout; at most CleanroomSlots run at once,
-// and one per channel.
+// and one per channel. A job waits CleanroomDebounce after its author's last
+// message in the channel, so a burst of messages gets one run.
 const (
-	CleanroomTimeout = 120 * time.Second
-	CleanroomSlots   = 2
+	CleanroomTimeout  = 120 * time.Second
+	CleanroomSlots    = 2
+	CleanroomDebounce = 4 * time.Second
 )
 
 // Outcomes of a cleanroom run, as reported in the discord-replied alarm.
@@ -34,6 +37,8 @@ const (
 	OutcomeApproval = "needs_approval"
 	OutcomeTimeout  = "timeout"
 	OutcomeError    = "error"
+	// the author wrote again during the run: it was stopped for a run on the newer message
+	OutcomeSuperseded = "superseded"
 )
 
 // CleanroomJob is one message the cleanroom decides on, ids only.
@@ -53,71 +58,111 @@ type CleanroomResult struct {
 // CleanroomRunner runs the cleanroom on j and returns once it is done or ctx ends.
 type CleanroomRunner func(ctx context.Context, j CleanroomJob) CleanroomResult
 
+// jobKey is whose job it is: one pending job per author per channel.
+type jobKey struct{ channel, author snowflake.ID }
+
+// active is a job being run.
+type active struct {
+	author     snowflake.ID
+	cancel     context.CancelFunc
+	superseded bool
+}
+
 // cleanroom runs jobs with at most slots at once and one per channel. A job
-// for a busy channel waits; a newer one for the same channel replaces it.
+// becomes ready debounce after its author's last message in the channel; a
+// newer message from the same author replaces the pending job and stops that
+// author's running one, so a burst is answered once, from its newest message
+// (the cleanroom gathers the rest of the burst itself).
 type cleanroom struct {
-	run     CleanroomRunner
-	done    func(CleanroomJob, CleanroomResult, time.Duration)
-	timeout time.Duration
-	slots   int
+	run      CleanroomRunner
+	done     func(CleanroomJob, CleanroomResult, time.Duration)
+	timeout  time.Duration
+	debounce time.Duration
+	slots    int
 
 	mu      sync.Mutex
-	running int
-	busy    map[snowflake.ID]bool
-	pending map[snowflake.ID]CleanroomJob
-	order   []snowflake.ID // channels with a pending job, oldest first
+	running map[snowflake.ID]*active // by channel
+	pending map[jobKey]CleanroomJob
+	waiting map[jobKey]uint64 // keys in their debounce, by timer generation
+	gen     uint64
+	order   []jobKey // ready keys, oldest first
 }
 
 func newCleanroom(run CleanroomRunner, done func(CleanroomJob, CleanroomResult, time.Duration)) *cleanroom {
-	return &cleanroom{run: run, done: done, timeout: CleanroomTimeout, slots: CleanroomSlots,
-		busy: map[snowflake.ID]bool{}, pending: map[snowflake.ID]CleanroomJob{}}
+	return &cleanroom{run: run, done: done, timeout: CleanroomTimeout, debounce: CleanroomDebounce, slots: CleanroomSlots,
+		running: map[snowflake.ID]*active{}, pending: map[jobKey]CleanroomJob{}, waiting: map[jobKey]uint64{}}
 }
 
 func (c *cleanroom) submit(j CleanroomJob) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if old, ok := c.pending[j.Channel]; ok {
-		slog.Info("cleanroom: dropped for a newer message", "channel", j.Channel.String(), "message", old.Message.String())
-	} else {
-		c.order = append(c.order, j.Channel)
+	k := jobKey{j.Channel, j.Author}
+	if a := c.running[j.Channel]; a != nil && a.author == j.Author && !a.superseded {
+		a.superseded = true
+		a.cancel()
 	}
-	c.pending[j.Channel] = j
-	c.pump()
+	if old, ok := c.pending[k]; ok {
+		slog.Info("cleanroom: dropped for a newer message", "channel", j.Channel.String(), "message", old.Message.String())
+	}
+	c.pending[k] = j
+	c.order = slices.DeleteFunc(c.order, func(x jobKey) bool { return x == k })
+	if c.debounce <= 0 {
+		c.order = append(c.order, k)
+		c.pump()
+		return
+	}
+	c.gen++
+	g := c.gen
+	c.waiting[k] = g
+	time.AfterFunc(c.debounce, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.waiting[k] != g {
+			return // a newer message restarted the wait
+		}
+		delete(c.waiting, k)
+		c.order = append(c.order, k)
+		c.pump()
+	})
 }
 
-// pump starts pending jobs while slots are free; c.mu is held.
+// pump starts ready jobs while slots are free; c.mu is held.
 func (c *cleanroom) pump() {
-	for c.running < c.slots {
+	for len(c.running) < c.slots {
 		i := -1
-		for k, ch := range c.order {
-			if !c.busy[ch] {
-				i = k
+		for n, k := range c.order {
+			if c.running[k.channel] == nil {
+				i = n
 				break
 			}
 		}
 		if i < 0 {
 			return
 		}
-		ch := c.order[i]
+		k := c.order[i]
 		c.order = append(c.order[:i], c.order[i+1:]...)
-		j := c.pending[ch]
-		delete(c.pending, ch)
-		c.busy[ch] = true
-		c.running++
-		go c.exec(j)
+		j := c.pending[k]
+		delete(c.pending, k)
+		ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+		a := &active{author: j.Author, cancel: cancel}
+		c.running[k.channel] = a
+		go c.exec(ctx, a, j)
 	}
 }
 
-func (c *cleanroom) exec(j CleanroomJob) {
+func (c *cleanroom) exec(ctx context.Context, a *active, j CleanroomJob) {
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
 	res := c.run(ctx, j)
-	cancel()
+	a.cancel()
+	c.mu.Lock()
+	if a.superseded && res.Outcome != OutcomePosted && res.Outcome != OutcomeReacted {
+		res = CleanroomResult{Outcome: OutcomeSuperseded}
+	}
+	c.mu.Unlock()
 	c.done(j, res, time.Since(start))
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.busy, j.Channel)
-	c.running--
+	delete(c.running, j.Channel)
 	c.pump()
 }
 

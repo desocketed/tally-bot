@@ -203,7 +203,7 @@ const RepliedAlarm = "discord-replied"
 // cleanroom run on a message ended: ids and an outcome, never text.
 type Replied struct {
 	Trigger          string // the alarm it stands in for: MentionAlarm or ChimeAlarm
-	Outcome          string // posted, reacted, skip, silent, needs_approval, timeout or error
+	Outcome          string // posted, reacted, skip, silent, needs_approval, timeout, superseded or error
 	Channel, Message snowflake.ID
 	Reply            snowflake.ID // the posted message, 0 if none
 	Took             time.Duration
